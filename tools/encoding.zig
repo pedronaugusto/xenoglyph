@@ -70,7 +70,7 @@ pub fn encodingFile(gpa: Allocator, ucd: generate.Ucd) ![]const u8 {
     // Every Big5 code point above U+FFFF is in plane 2: the low 16 bits, and
     // a bit per pointer for the plane.
     const big5_low = try gpa.alloc(u21, big5.len);
-    var big5_plane: std.DynamicBitSetUnmanaged = try .initEmpty(gpa, big5.len);
+    var big5_plane: std.bit_set.Dynamic = try .initEmpty(gpa, big5.len);
     for (big5, big5_low, 0..) |cp, *low, p| {
         if (cp > 0xffff) {
             if (cp >> 16 != 2) return error.Big5OutsidePlane2;
