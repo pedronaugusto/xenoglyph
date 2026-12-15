@@ -262,7 +262,7 @@ fn inputs(e: Encoding, f: anytype) !void {
             for (0..256) |b| for (0..256) |c| try f.input(&.{ 0x1b, @intCast(b), @intCast(c) });
         },
         .utf_16be, .utf_16le => for ([_]u16{ 0xd800, 0xdab5, 0xdbff, 0xdc00 }) |lead| {
-            const endian: std.builtin.Endian = if (e == .utf_16be) .big else .little;
+            const endian: std.lang.Endian = if (e == .utf_16be) .big else .little;
             var v: [4]u8 = undefined;
             std.mem.writeInt(u16, v[0..2], lead, endian);
             for (0..0x10000) |unit| {
