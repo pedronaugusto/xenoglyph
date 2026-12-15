@@ -17,7 +17,7 @@ Work in progress.
 
 ## Install
 
-Requires Zig 0.17.0. Fetch with `zig fetch --save
+Requires Zig 0.17.1. Fetch with `zig fetch --save
 git+https://github.com/pedronaugusto/xenoglyph`, then obtain the `xenoglyph`
 module through `b.dependency` and add it to your executable's imports.
 xenoglyph depends on the std-only [aegis](https://github.com/pedronaugusto/aegis)
@@ -758,7 +758,7 @@ them all for wasm32-freestanding.
 
 ## Built with
 
-- [Zig](https://ziglang.org) 0.17.0 and its standard library; nothing is linked.
+- [Zig](https://ziglang.org) 0.17.1 and its standard library; nothing is linked.
 - [aegis](https://github.com/pedronaugusto/aegis), whose runtime is std only:
   the byte, column and cluster domains, and the checks that stop on a broken
   table entry in every build mode.
