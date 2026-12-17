@@ -164,11 +164,50 @@ const Decision = enum { boundary, join, depends };
 
 /// For each pair of classes (the last kept, the next), the rules' answer
 /// when no wider context can change it, and `.depends` when the class
-/// before, the class after or a run of regional indicators can. Built by
-/// asking `joins` every context a rule reads: a class no rule names in
-/// those places answers as Other does.
-const pairs: [count][count]Decision = blk: {
-    @setEvalBranchQuota(10_000_000);
+/// before, the class after or a run of regional indicators can: a row for
+/// each last class and a letter for each next, in `WordBreak`'s order, `j`
+/// a join, `b` a boundary, `d` depends. Written out: built by asking `joins`
+/// every context at compile time, it took seconds of every compile that
+/// breaks words. The test "the pairs table is what joins answers in every
+/// context a rule reads" asks it again, and names any entry that differs.
+const pairs: [count][count]Decision = decoded(.{
+    "bbbbbbbbbbbbbbbbbbb", // other
+    "bbbbbbbbbbbbbbbbbbb", // cr
+    "bbbbbbbbbbbbbbbbbbb", // lf
+    "bbbbbbbbbbbbbbbbbbb", // newline
+    "bbbbbbbbbbbbbbbbbbb", // extend
+    "bbbbbbbbbbbbbbbbbbb", // zwj
+    "bbbbbbdbbbbbbbbbbbb", // regional_indicator
+    "bbbbbbbbbbbbbbbbbbb", // format
+    "bbbbbbbbjbbbbbbbbjb", // katakana
+    "bbbbbbbbbjjjdddbjjb", // hebrew_letter
+    "bbbbbbbbbjjdbddbjjb", // a_letter
+    "bbbbbbbbbddbbbbbdbb", // single_quote
+    "bbbbbbbbbdbbbbbbbbb", // double_quote
+    "bbbbbbbbbddbbbbbdbb", // mid_num_let
+    "bbbbbbbbbddbbbbbbbb", // mid_letter
+    "bbbbbbbbbbbbbbbbdbb", // mid_num
+    "bbbbbbbbbjjdbdbdjjb", // numeric
+    "bbbbbbbbjjjbbbbbjjb", // extend_num_let
+    "bbbbbbbbbbbbbbbbbbb", // w_seg_space
+});
+
+fn decoded(comptime rows: [count]*const [count]u8) [count][count]Decision {
+    var table: [count][count]Decision = undefined;
+    for (rows, &table) |row, *out| for (row, out) |letter, *d| {
+        d.* = switch (letter) {
+            'j' => .join,
+            'b' => .boundary,
+            'd' => .depends,
+            else => @compileError("a pair is j, b or d"),
+        };
+    };
+    return table;
+}
+
+/// What `pairs` holds for `last` then `c`: `joins` asked every context a
+/// rule reads, a class no rule names in those places answering as Other does.
+fn pairFrom(last: WordBreak, c: WordBreak) Decision {
     const named = [_]?WordBreak{ null, .other, .a_letter, .hebrew_letter, .numeric, .katakana, .extend_num_let, .single_quote, .double_quote, .mid_letter, .mid_num, .mid_num_let, .regional_indicator };
     const Fixed = struct {
         value: ?WordBreak,
@@ -176,19 +215,12 @@ const pairs: [count][count]Decision = blk: {
             return f.value;
         }
     };
-    var table: [count][count]Decision = undefined;
-    for (0..count) |l| for (0..count) |r| {
-        const last: WordBreak = @fromBackingInt(@intCast(l));
-        const c: WordBreak = @fromBackingInt(@intCast(r));
-        const first = joins(Fixed{ .value = null }, null, last, c, false);
-        var same = true;
-        for (named) |b| for (named) |a| for ([_]bool{ false, true }) |odd| {
-            if (joins(Fixed{ .value = a }, b, last, c, odd) != first) same = false;
-        };
-        table[l][r] = if (!same) .depends else if (first) .join else .boundary;
+    const first = joins(Fixed{ .value = null }, null, last, c, false);
+    for (named) |b| for (named) |a| for ([_]bool{ false, true }) |odd| {
+        if (joins(Fixed{ .value = a }, b, last, c, odd) != first) return .depends;
     };
-    break :blk table;
-};
+    return if (first) .join else .boundary;
+}
 
 const count = @typeInfo(WordBreak).@"enum".field_names.len;
 
@@ -224,4 +256,18 @@ test "words of a sentence" {
     const want = [_][]const u8{ "The", " ", "quick", " ", "(", "\u{201c}", "brown", "\u{201d}", ")", " ", "fox", " ", "can\u{2019}t", " ", "jump", " ", "32.3", " ", "feet", ",", " ", "right", "?" };
     for (want) |w| try std.testing.expectEqualStrings(w, it.next().?);
     try std.testing.expectEqual(null, it.next());
+}
+
+test "the pairs table is what joins answers in every context a rule reads" {
+    var differ: usize = 0;
+    for (0..count) |l| for (0..count) |r| {
+        const last: WordBreak = @fromBackingInt(@intCast(l));
+        const c: WordBreak = @fromBackingInt(@intCast(r));
+        const want = pairFrom(last, c);
+        if (pairs[l][r] != want) {
+            std.debug.print("pairs: {t} then {t} is .{t}, joins says .{t}\n", .{ last, c, pairs[l][r], want });
+            differ += 1;
+        }
+    };
+    try std.testing.expectEqual(0, differ);
 }
