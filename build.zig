@@ -127,7 +127,7 @@ pub fn dev(b: *std.Build, tools: type) void {
     });
     // A project that depends on xenoglyph by path, with no packages to
     // fetch: the build a consumer gets.
-    tools.preflight.addConsumerCheck(b, p, .{ .package = "xenoglyph", .program = p.path("ci/consumer.zig"), .packages = &.{aegis_dependency}, .modules = &.{"xenoglyph"} });
+    tools.preflight.addConsumerCheck(b, p, .{ .package = "xenoglyph", .program = p.path("ci/consumer.zig"), .modules = &.{"xenoglyph"} });
 }
 
 /// xenoglyph again, in the mode a benchmark builds in: an imported module

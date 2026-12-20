@@ -6,6 +6,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Development on preflight 0.21.1, the workflow generated for it. The consumer check no longer lists its packages by hand (`.packages`, gone in preflight 0.21): its build reads what a fetch of the package brings from its manifest.
+- Development: a test names `std.lang.Endian`, where it named Zig 0.17's deprecated alias `std.builtin.Endian`.
+
 ## [0.6.2] - 2026-11-25
 
 ### Changed
