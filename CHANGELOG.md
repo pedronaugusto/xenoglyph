@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-12-20
+
 ### Changed
 
 - Development on preflight 0.23.1, the workflow generated for it; `site` in ci/preflight.json says what the package
@@ -15,6 +17,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Development: a test names `std.lang.Endian` and the encoding tables' generator `std.bit_set.Dynamic`, where they named Zig 0.17's deprecated aliases `std.builtin.Endian` and `std.DynamicBitSetUnmanaged`.
 - Word breaking's table of class pairs is written out, where it was built at compile time by asking the rules every context: about 2.4 s of analysis in every compile that breaks words (a Debug test compile 4 to 5 s, now 1 s). A test asks the rules again and names any entry that differs.
 - The nightly tier runs the riscv64 suite in four shards (`"shards": {"riscv64": 4}` in ci/workflow.json), where one job under QEMU ran it whole.
+- Pins aegis 0.5.1.
 
 ## [0.6.2] - 2026-11-25
 
