@@ -1,4 +1,5 @@
 {
+  "site": {"description": "Unicode text for Zig: segmentation, terminal widths, normalization, bidi, collation, confusables and the WHATWG encodings", "category": "text", "license": "MIT AND Unicode-3.0 AND BSD-3-Clause"},
   "policy": "family",
   "sources": [
     "src"
