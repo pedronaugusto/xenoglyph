@@ -36,8 +36,8 @@ L3 is not applied (optional, and the shaper orders marks).
 
 ## Encodings (WHATWG Encoding Standard, and CP437)
 
-`Decoder.init(encoding, options)` and `Encoder.init(encoding, options)` stream: `decode(input, last, writer)` and
-`encode(input, last, writer)` keep the standard's state between pieces. BOM handling is an option (`.sniff`,
+`Decoder.init(encoding, options)` and `Encoder.init(encoding, options)` stream: `decode(writer, input, last)` and
+`encode(writer, input, last)` keep the standard's state between pieces. BOM handling is an option (`.sniff`,
 `.utf_8`, `.none`: the standard's "decode", "UTF-8 decode", "decode without BOM"). Errors: decoding `.replacement` or
 `.fatal` (`Decoder.consumed` says how far it read); encoding `.html` or `.fatal` (`Encoder.unmappable`). `labels()`
 lists the standard's labels, so a consumer keeps no second table.
@@ -53,7 +53,7 @@ lists the standard's labels, so a consumer keeps no second table.
 ## Collation (UTS #10, CLDR root)
 
 `compare(a, b, options)` re-reads the texts once per level and stops at the first level that decides, with no
-buffers; `sortKey(text, writer, options)` writes bytes that compare as the strings do. Options: strength, alternate
+buffers; `sortKey(writer, text, options)` writes bytes that compare as the strings do. Options: strength, alternate
 (non-ignorable or shifted), case level and case first, numeric.
 
 - Data: CLDR's allkeys_CLDR.txt and DUCET's implicit weights, one 32-bit element inline per code point where it has
@@ -67,7 +67,7 @@ buffers; `sortKey(text, writer, options)` writes bytes that compare as the strin
 
 ## Security (UTS #39)
 
-`skeleton(text, writer, options, buffers)` with a `Direction` (`.ltr`, the standard's skeleton; `.rtl`;
+`skeleton(writer, text, options, buffers)` with a `Direction` (`.ltr`, the standard's skeleton; `.rtl`;
 `.first_strong`; `.logical`, the internal skeleton), `confusable(a, b, ...)` → single, mixed or whole-script,
 `resolvedScripts`, `restrictionLevel`, `identifierStatus`/`identifierType`, and `check(text, allowed)` → `Failures`
 by name. `check` runs every check in one pass and the caller reads the ones it wants, rather than choosing checks by

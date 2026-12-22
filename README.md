@@ -149,11 +149,11 @@ const xenoglyph = @import("xenoglyph");
 var out: [64]u8 = undefined;
 var w: std.Io.Writer = .fixed(&out);
 // "e" and a combining acute compose to "é"; "ﬁ" stays, as it is canonical.
-try xenoglyph.normalize.write(.nfc, "cafe\u{301} \u{fb01}", &w);
+try xenoglyph.normalize.write(&w, .nfc, "cafe\u{301} \u{fb01}");
 std.debug.assert(std.mem.eql(u8, w.buffered(), "caf\u{e9} \u{fb01}"));
 std.debug.assert(xenoglyph.normalize.equal(.nfkc, "\u{fb01}", "fi"));
 w = .fixed(&out);
-try xenoglyph.case.write(.upper, "stra\u{df}e", &w, .{});
+try xenoglyph.case.write(&w, .upper, "stra\u{df}e", .{});
 std.debug.assert(std.mem.eql(u8, w.buffered(), "STRASSE"));
 std.debug.assert(xenoglyph.case.equal(.default, "Ma\u{df}e", "MASSE", .{}));
 // Canonical caseless match normalizes too; identifier caseless match
@@ -161,10 +161,10 @@ std.debug.assert(xenoglyph.case.equal(.default, "Ma\u{df}e", "MASSE", .{}));
 std.debug.assert(xenoglyph.case.equal(.canonical, "\u{212b}NGSTR\u{f6}M", "a\u{30a}ngstro\u{308}m", .{}));
 std.debug.assert(xenoglyph.case.equal(.identifier, "\u{2167}_val\u{ad}ue", "viii_VALUE", .{}));
 w = .fixed(&out);
-try xenoglyph.normalize.write(.nfkc_casefold, "\u{fb01}LE\u{2460}", &w);
+try xenoglyph.normalize.write(&w, .nfkc_casefold, "\u{fb01}LE\u{2460}");
 std.debug.assert(std.mem.eql(u8, w.buffered(), "file1"));
 w = .fixed(&out);
-try xenoglyph.case.write(.lower, "D\u{130}YARBAKIR", &w, .{ .language = .turkic });
+try xenoglyph.case.write(&w, .lower, "D\u{130}YARBAKIR", .{ .language = .turkic });
 std.debug.assert(std.mem.eql(u8, w.buffered(), "diyarbak\u{131}r"));
 ```
 <!-- END GENERATED -->
@@ -228,20 +228,20 @@ const sjis = xenoglyph.encoding.forLabel(" Shift_JIS ").?;
 // UTF-8 or UTF-16 instead, and `decode` returns what it used.
 var text: [64]u8 = undefined;
 var w: std.Io.Writer = .fixed(&text);
-std.debug.assert(try xenoglyph.encoding.decode(sjis, "\x93\xfa\x96\x7b", &w, .{}) == .shift_jis);
+std.debug.assert(try xenoglyph.encoding.decode(&w, sjis, "\x93\xfa\x96\x7b", .{}) == .shift_jis);
 std.debug.assert(std.mem.eql(u8, w.buffered(), "\u{65e5}\u{672c}"));
 // Encoding back: a code point windows-1252 lacks is written as an HTML
 // reference, as a form submission does; `.fatal` stops at it instead.
 var bytes: [64]u8 = undefined;
 var b: std.Io.Writer = .fixed(&bytes);
-try xenoglyph.encoding.encode(.windows_1252, "caf\u{e9} \u{65e5}", &b, .{});
+try xenoglyph.encoding.encode(&b, .windows_1252, "caf\u{e9} \u{65e5}", .{});
 std.debug.assert(std.mem.eql(u8, b.buffered(), "caf\xe9 &#26085;"));
 // A stream decodes in pieces of any size: a character split between
 // two pieces is held until the second.
 var decoder: xenoglyph.encoding.Decoder = .init(.gb18030, .{});
 w = .fixed(&text);
-try decoder.decode("\x81\x30", false, &w);
-try decoder.decode("\x81\x30", true, &w);
+try decoder.decode(&w, "\x81\x30", false);
+try decoder.decode(&w, "\x81\x30", true);
 std.debug.assert(std.mem.eql(u8, w.buffered(), "\u{80}"));
 ```
 <!-- END GENERATED -->
@@ -263,7 +263,7 @@ std.debug.assert(order("di Silva", "diSilva", .{ .alternate = .shifted }) == .eq
 // A sort key: bytes that compare as the texts do, for an index.
 var key: [64]u8 = undefined;
 var w: std.Io.Writer = .fixed(&key);
-try xenoglyph.collation.sortKey("c\u{f4}te", &w, .{});
+try xenoglyph.collation.sortKey(&w, "c\u{f4}te", .{});
 std.debug.assert(w.buffered().len > 0);
 ```
 <!-- END GENERATED -->
@@ -443,7 +443,7 @@ ISO-2022-JP share jis0208's tables.
 `collation` is the Unicode Collation Algorithm (UTS #10) with CLDR's root
 collation, CLDR 49 on UCA 18.0.0: the order of a language with no tailoring,
 and the base every CLDR tailoring starts from. `compare(a, b, options)` gives an
-`std.math.Order` and `sortKey(text, writer, options)` writes bytes that order
+`std.math.Order` and `sortKey(writer, text, options)` writes bytes that order
 (by `std.mem.order`) as `compare` orders their texts, for an index or a
 database. Input is read in NFD (UTS #10 step 1) through `normalize`'s iterator,
 so text in any form compares as its canonical equivalents do, and nothing is
@@ -473,7 +473,7 @@ like one, U+2070 SUPERSCRIPT ZERO, as ICU orders them).
 ### Security
 
 `security` is UTS #39, Unicode Security Mechanisms, for Unicode 18.0.0: what
-ICU's spoof checker does. `skeleton(text, writer, options, buffers)` writes a
+ICU's spoof checker does. `skeleton(writer, text, options, buffers)` writes a
 text's skeleton (§4): the text as shown (`options.direction`: left to right
 by default, which is UTS #39's `skeleton`; right to left; by its first strong
 character; or `.logical`, its internalSkeleton and ICU's `uspoof_getSkeleton`),
@@ -575,7 +575,7 @@ combining class in it, as normalizing does.
 
 ### Domain names
 
-`idna.toAscii(name, writer, options)` is UTS #46's ToASCII with Nontransitional
+`idna.toAscii(writer, name, options)` is UTS #46's ToASCII with Nontransitional
 Processing: the name mapped through the IDNA Mapping Table, normalized to NFC,
 its `xn--` labels decoded, every label checked, and each label with non-ASCII
 written as `xn--` and its Punycode (RFC 3492). `idna.toUnicode` gives the name to
@@ -673,7 +673,8 @@ aegis domains: `Bytes` (`aegis.units.Bytes(usize)`), `Columns` and `Clusters`
 (`aegis.units.Count` of their own domains). One is never taken for another,
 none for a code point (a `u21`), and reading the number out is an explicit
 `.raw()`. A `Span` holds two `Bytes`; `span.of(text)` is the part of the text
-it covers. Every iterator's `offset()` is where its next segment starts.
+it covers. Every iterator's `offset()` is where its next segment starts. A call
+that writes takes its `*std.Io.Writer` first.
 
 | Call | Does |
 |---|---|
@@ -684,10 +685,10 @@ it covers. Every iterator's `offset()` is where its next segment starts.
 | `words(text)`, `word.isWordLike(segment)` | Words and the runs between them; whether a segment is a word |
 | `sentences(text)` | Sentences |
 | `lines(text)`, `line.Iterator.nextBreak()` | Line break opportunities, each with whether the break is mandatory |
-| `normalize.write(form, text, writer)`, `normalize.Iterator(form)` | NFD, NFC, NFKD, NFKC, NFKC_Casefold or NFKC_Simple_Casefold of a text |
+| `normalize.write(writer, form, text)`, `normalize.Iterator(form)` | NFD, NFC, NFKD, NFKC, NFKC_Casefold or NFKC_Simple_Casefold of a text |
 | `normalize.isNormalized`, `normalize.quickCheck`, `normalize.equal` | Whether a text is in a form; UAX #15's quick check; whether two texts have the same normal form |
 | `normalize.combiningClass`, `normalize.decompose`, `normalize.compose` | Canonical_Combining_Class, a code point's full decomposition, a primary composite |
-| `case.write(mapping, text, writer, options)`, `case.Iterator(mapping)` | Lowercase, uppercase, titlecase or full case folding of a text |
+| `case.write(writer, mapping, text, options)`, `case.Iterator(mapping)` | Lowercase, uppercase, titlecase or full case folding of a text |
 | `case.equal(match, a, b, options)` | Whether two texts match caselessly: default, canonical or identifier caseless match |
 | `case.simpleLower`, `simpleUpper`, `simpleTitle`, `simpleFold` | The simple, one-to-one mappings of a code point |
 | `width.string(text, options)` | A string's terminal columns, as `Columns` |
@@ -698,9 +699,9 @@ it covers. Every iterator's `offset()` is where its next segment starts.
 | `graphemeBreak`, `indicConjunctBreak`, `wordBreak`, `sentenceBreak`, `lineBreak` | The break classes of UAX #29 and UAX #14 |
 | `emoji(cp)` | Emoji, Emoji_Presentation, Emoji_Modifier, Emoji_Modifier_Base, Emoji_Component, Extended_Pictographic, and whether it has emoji variation sequences |
 | `core(cp)` | The binary properties of DerivedCoreProperties.txt: Alphabetic, Lowercase, Uppercase, Cased, Case_Ignorable, the Changes_When properties, ID_Start, ID_Continue, XID_Start, XID_Continue, Default_Ignorable_Code_Point, Grapheme_Base, Grapheme_Extend, Math |
-| `idna.toAscii(name, writer, options)`, `idna.toUnicode` | A domain name for DNS or for showing (UTS #46), and what failed |
+| `idna.toAscii(writer, name, options)`, `idna.toUnicode` | A domain name for DNS or for showing (UTS #46), and what failed |
 | `idna.check2008(name)`, `idna.status2008(cp)` | Whether a name is valid IDNA2008 as written, and what failed; a code point's derived property (RFC 5892) |
-| `punycode.encode(code_points, writer)`, `punycode.decode(text, out)` | Punycode (RFC 3492) |
+| `punycode.encode(writer, code_points)`, `punycode.decode(text, out)` | Punycode (RFC 3492) |
 | `bidiClass`, `joiningType` | Bidi_Class (with the defaults of unassigned code points), Joining_Type |
 | `bidi.Paragraph.resolve(text, start, options, buffers)` | A paragraph's direction and the level of every byte (UAX #9) |
 | `Paragraph.levelAt(offset)`, `Paragraph.runs()`, `Paragraph.line(span, buffer)` | A byte's level; level runs in logical order; a line reordered (L1, L2) as runs in visual order |
@@ -708,12 +709,12 @@ it covers. Every iterator's `offset()` is where its next segment starts.
 | `bidi.mirror(cp)`, `bidi.pairedBracket(cp)` | Bidi_Mirroring_Glyph; Bidi_Paired_Bracket and its type |
 | `bidi.resolveClasses`, `bidi.reorderClasses` | The same algorithm on classes alone |
 | `encoding.forLabel(label)`, `encoding.name(e)` | The encoding a label names; its name in the standard |
-| `encoding.decode(e, bytes, writer, options)`, `encoding.Decoder` | Bytes in an encoding to UTF-8, whole or in pieces; replacement or fatal errors, BOM sniffing |
-| `encoding.encode(e, text, writer, options)`, `encoding.Encoder` | UTF-8 to an encoding, whole or in pieces; HTML references or fatal errors for what it lacks |
+| `encoding.decode(writer, e, bytes, options)`, `encoding.Decoder` | Bytes in an encoding to UTF-8, whole or in pieces; replacement or fatal errors, BOM sniffing |
+| `encoding.encode(writer, e, text, options)`, `encoding.Encoder` | UTF-8 to an encoding, whole or in pieces; HTML references or fatal errors for what it lacks |
 | `encoding.outputEncoding(e)`, `encoding.asciiCompatible(e)` | The encoding a form or URL is encoded in; whether ASCII is itself in it |
 | `collation.compare(a, b, options)` | How two texts sort in CLDR's root order (UTS #10) |
-| `collation.sortKey(text, writer, options)` | Bytes that compare as the text sorts |
-| `security.skeleton(text, writer, options, buffers)`, `security.Skeleton` | A text's skeleton (UTS #39 §4), as shown in a direction or in logical order |
+| `collation.sortKey(writer, text, options)` | Bytes that compare as the text sorts |
+| `security.skeleton(writer, text, options, buffers)`, `security.Skeleton` | A text's skeleton (UTS #39 §4), as shown in a direction or in logical order |
 | `security.confusable(a, b, options, buffers)` | Whether two texts are confusable, and single-, mixed- or whole-script |
 | `security.resolvedScripts(text)`, `security.ScriptSet` | A text's resolved script set (§5.1) |
 | `security.restrictionLevel(text)`, `security.check(text, allowed)` | The restriction level (§5.2); every check, and what failed by name |
@@ -721,7 +722,7 @@ it covers. Every iterator's `offset()` is where its next segment starts.
 | `case.softDotted(cp)` | Soft_Dotted |
 | `utf8.wellFormed(bytes)` | How many bytes a string starts with that are well-formed UTF-8 |
 | `utf8.decode`, `utf8.Iterator` | Code points of any bytes, ill-formed subparts as U+FFFD |
-| `utf8.encode(iterator, writer)` | Writes the code points an iterator gives as UTF-8 |
+| `utf8.encode(writer, iterator)` | Writes the code points an iterator gives as UTF-8 |
 
 Each enumerated value is named for the UCD's long name in snake case
 (`GeneralCategory.uppercase_letter`, `WordBreak.a_letter`, `Script.old_italic`),

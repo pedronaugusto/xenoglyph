@@ -6,6 +6,23 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Breaking
+
+- The writer comes first in the twelve functions that write, before a comptime argument too, as in
+  `std.Io.Writer.print`. Return types and error sets are the same. Write:
+  - `normalize.write(w, form, text)` for `normalize.write(form, text, w)`;
+  - `case.write(w, mapping, text, options)` for `case.write(mapping, text, w, options)`;
+  - `idna.toAscii(w, name, options)` for `idna.toAscii(name, w, options)`;
+  - `idna.toUnicode(w, name, options)` for `idna.toUnicode(name, w, options)`;
+  - `encoding.decode(w, encoding, bytes, options)` for `encoding.decode(encoding, bytes, w, options)`;
+  - `encoding.encode(w, encoding, text, options)` for `encoding.encode(encoding, text, w, options)`;
+  - `encoding.Decoder.decode(w, input, last)` for `encoding.Decoder.decode(input, last, w)`;
+  - `encoding.Encoder.encode(w, input, last)` for `encoding.Encoder.encode(input, last, w)`;
+  - `utf8.encode(w, iterator)` for `utf8.encode(iterator, w)`;
+  - `punycode.encode(w, code_points)` for `punycode.encode(code_points, w)`;
+  - `security.skeleton(w, text, options, buffers)` for `security.skeleton(text, w, options, buffers)`;
+  - `collation.sortKey(w, text, options)` for `collation.sortKey(text, w, options)`.
+
 ## [0.6.3] - 2026-12-20
 
 ### Changed
