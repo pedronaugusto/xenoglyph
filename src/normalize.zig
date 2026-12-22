@@ -315,6 +315,7 @@ pub fn isNormalized(comptime form: Form, text: []const u8) bool {
 /// toNFKC_Casefold or toNFKC_Simple_Casefold (which, unlike
 /// `case.equal(.identifier, ...)`, do not decompose first).
 pub fn equal(comptime form: Form, a: []const u8, b: []const u8) bool {
+    if (std.mem.eql(u8, a, b)) return true;
     var x: Iterator(form) = .init(a);
     var y: Iterator(form) = .init(b);
     while (true) {

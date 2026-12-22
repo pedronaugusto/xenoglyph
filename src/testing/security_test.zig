@@ -6,6 +6,7 @@ const security = @import("../security.zig");
 const ucd = @import("ucd");
 
 const bidi = @import("../bidi.zig");
+const Count = @import("count.zig").Count;
 
 /// Buffers for a skeleton of `text` in display order, from `gpa`.
 pub fn buffersFor(gpa: std.mem.Allocator, text: []const u8) !security.Buffers {
@@ -71,6 +72,25 @@ test "the three classes of confusables, with UTS #39's examples" {
     try std.testing.expectEqual(@as(?security.Confusability, null), try confusableIn(gpa, "scope", "slope", .ltr));
     // Default ignorables are no part of a skeleton.
     try std.testing.expectEqual(security.Confusability.single_script, (try confusableIn(gpa, "ab", "a\u{ad}b", .ltr)).?);
+}
+
+test "a text is confusable with itself by its scripts, its skeleton unread" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const gpa = arena.allocator();
+    var classes: Count = .{ .point = "combining_class" };
+    for ([_]struct { []const u8, security.Confusability }{
+        .{ "p\u{e4}yp\u{e1}l", .single_script },
+        .{ "p\u{430}yp\u{430}l", .mixed_script },
+        .{ "A1<\u{5e9}\u{5c2}", .mixed_script },
+    }) |case| {
+        const copy = try gpa.dupe(u8, case[0]);
+        const buffers: [2]security.Buffers = .{ try buffersFor(gpa, copy), try buffersFor(gpa, copy) };
+        try classes.start();
+        const found = security.confusable(case[0], copy, .{}, buffers);
+        try std.testing.expectEqual(@as(usize, 0), classes.stop());
+        try std.testing.expectEqual(@as(?security.Confusability, case[1]), found);
+    }
 }
 
 test "restriction levels" {

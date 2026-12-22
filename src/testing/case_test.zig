@@ -8,6 +8,7 @@ const ucd = @import("ucd");
 const case = @import("../case.zig");
 const normalize = @import("../normalize.zig");
 const properties = @import("../properties.zig");
+const Count = @import("count.zig").Count;
 
 const gpa = std.testing.allocator;
 
@@ -134,6 +135,20 @@ test "the Changes_When properties are what the mappings do to each code point's 
             !std.mem.eql(u21, &.{cp}, mapped(.upper, s, &raw)) or
             !std.mem.eql(u21, &.{cp}, mapped(.title, s, &raw));
         try std.testing.expectEqual(core.changes_when_casemapped, mapped_any);
+    }
+}
+
+test "a text matches itself caselessly with no code point read" {
+    const words: [100][15]u8 = @splat("Stra\u{df}e \u{3b1}\u{345}\u{301} ".*);
+    const text: []const u8 = std.mem.asBytes(&words);
+    const copy = try gpa.dupe(u8, text);
+    defer gpa.free(copy);
+    var classes: Count = .{ .point = "combining_class" };
+    inline for (comptime std.enums.values(case.Match)) |match| {
+        try classes.start();
+        const same = case.equal(match, text, copy, .{});
+        try std.testing.expectEqual(@as(usize, 0), classes.stop());
+        try std.testing.expect(same);
     }
 }
 

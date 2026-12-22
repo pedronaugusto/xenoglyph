@@ -14,6 +14,9 @@ const Context = struct {
     texts: [@typeInfo(corpus.Kind).@"enum".field_names.len][]const u8,
     /// The accented Latin text decomposed, so that NFC has work to do.
     decomposed: []const u8 = "",
+    /// The mixed text and the same with its last letter in the other case:
+    /// a caseless match reads both to their end.
+    cased: [2][]const u8 = .{ "", "" },
     sink: std.Io.Writer.Discarding,
 
     fn text(c: *const Context, kind: corpus.Kind) []const u8 {
@@ -37,13 +40,10 @@ const Context = struct {
         }.run;
     }
 
-    fn caseless(comptime match: xenoglyph.case.Match, comptime kind: corpus.Kind) fn (*Context, u64) WorkloadError!void {
+    fn caseless(comptime match: xenoglyph.case.Match) fn (*Context, u64) WorkloadError!void {
         return struct {
             fn run(c: *Context, units: u64) WorkloadError!void {
-                for (0..units) |_| {
-                    const input = c.text(kind);
-                    std.mem.doNotOptimizeAway(xenoglyph.case.equal(match, input, input, .{}));
-                }
+                for (0..units) |_| std.mem.doNotOptimizeAway(xenoglyph.case.equal(match, c.cased[0], c.cased[1], .{}));
             }
         }.run;
     }
@@ -65,9 +65,9 @@ const rows = [_]Row{
     .{ .name = "upper latin", .unit = "64KiB", .run = Context.mapped(.upper, .latin) },
     .{ .name = "fold mixed", .unit = "64KiB", .run = Context.mapped(.fold, .mixed) },
     .{ .name = "title mixed", .unit = "64KiB", .run = Context.mapped(.title, .mixed) },
-    .{ .name = "default caseless match of mixed", .unit = "64KiB", .run = Context.caseless(.default, .mixed) },
-    .{ .name = "canonical caseless match of mixed", .unit = "64KiB", .run = Context.caseless(.canonical, .mixed) },
-    .{ .name = "identifier caseless match of mixed", .unit = "64KiB", .run = Context.caseless(.identifier, .mixed) },
+    .{ .name = "default caseless match of mixed", .unit = "64KiB", .run = Context.caseless(.default) },
+    .{ .name = "canonical caseless match of mixed", .unit = "64KiB", .run = Context.caseless(.canonical) },
+    .{ .name = "identifier caseless match of mixed", .unit = "64KiB", .run = Context.caseless(.identifier) },
 };
 
 pub fn main(init: std.process.Init) !void {
@@ -79,6 +79,7 @@ pub fn main(init: std.process.Init) !void {
     var decomposed: std.Io.Writer.Allocating = .init(arena);
     try xenoglyph.normalize.write(&decomposed.writer, .nfd, c.text(.latin));
     c.decomposed = decomposed.written();
+    for (&c.cased, [_][]const u8{ "e", "E" }) |*text, last| text.* = try std.mem.concat(arena, u8, &.{ c.text(.mixed), last });
     var buffer: [4096]u8 = undefined;
     var writer = std.Io.File.stdout().writerStreaming(init.io, &buffer);
     try shakedown.bench.run(WorkloadError, init.gpa, init.io, &writer.interface, &c, &rows, .{ .commit = provenance.commit, .cpu = provenance.cpu, .os = provenance.os }, try .fromArguments(args[1..]));

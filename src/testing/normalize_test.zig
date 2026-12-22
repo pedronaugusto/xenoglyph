@@ -222,6 +222,28 @@ test "toNFKC_Simple_Casefold writes no code point NFKC_Simple_Casefold changes, 
     try quickCheckSound(.nfkc_simple_casefold, "NFKC_SCF");
 }
 
+const Count = @import("count.zig").Count;
+
+test "a text equals itself in every form with no code point read" {
+    const decomposed: [100][7]u8 = @splat("Cafe\u{301} ".*);
+    const composed: [100][6]u8 = @splat("Caf\u{e9} ".*);
+    const text: []const u8 = std.mem.asBytes(&decomposed);
+    const copy = try std.testing.allocator.dupe(u8, text);
+    defer std.testing.allocator.free(copy);
+    var classes: Count = .{ .point = "combining_class" };
+    inline for (comptime std.enums.values(normalize.Form)) |form| {
+        try classes.start();
+        const same = normalize.equal(form, text, copy);
+        try std.testing.expectEqual(@as(usize, 0), classes.stop());
+        try std.testing.expect(same);
+        // Texts of different bytes are still read: the counted point is on the way.
+        try classes.start();
+        const canonical = normalize.equal(form, text, std.mem.asBytes(&composed));
+        try std.testing.expect(classes.stop() > 0);
+        try std.testing.expect(canonical);
+    }
+}
+
 fn splitmix(state: *u64) u64 {
     state.* +%= 0x9e3779b97f4a7c15;
     var z = state.*;

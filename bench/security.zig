@@ -2,9 +2,9 @@
 //! [--row PREFIX]` by hand. A unit is 1,024 identifiers in one script, made
 //! of the words of a sentence (bench/texts, and a Hebrew one): each given its
 //! skeleton (left to right, and right to left for Hebrew), its restriction
-//! level or its checks, or compared with the next for confusability, or with
-//! itself, which reads both skeletons to their end. CI compiles this and
-//! times nothing.
+//! level or its checks, or compared with the next for confusability, or ending
+//! in l with itself ending in I, which reads both skeletons to their end. CI
+//! compiles this and times nothing.
 const std = @import("std");
 const xenoglyph = @import("xenoglyph");
 const shakedown = @import("shakedown");
@@ -27,6 +27,8 @@ const hebrew = 3;
 
 const Context = struct {
     names: [texts.len][][]const u8,
+    /// Each identifier with an l after it, and with an I.
+    twins: [texts.len][][2][]const u8,
     /// Buffers for two identifiers in display order.
     buffers: [2]security.Buffers,
     out: []u8,
@@ -45,13 +47,23 @@ const Context = struct {
         }.run;
     }
 
-    fn confusables(comptime k: usize, comptime itself: bool) fn (*Context, u64) WorkloadError!void {
+    fn confusables(comptime k: usize) fn (*Context, u64) WorkloadError!void {
         return struct {
             fn run(c: *Context, units: u64) WorkloadError!void {
                 const list = c.names[k];
                 for (0..units) |_| for (list, 0..) |name, i| {
-                    const other = if (itself) name else list[(i + 1) % list.len];
-                    c.total += @intFromBool(security.confusable(name, other, .{}, c.buffers) != null);
+                    c.total += @intFromBool(security.confusable(name, list[(i + 1) % list.len], .{}, c.buffers) != null);
+                    std.mem.doNotOptimizeAway(c.total);
+                };
+            }
+        }.run;
+    }
+
+    fn confusableTwins(comptime k: usize) fn (*Context, u64) WorkloadError!void {
+        return struct {
+            fn run(c: *Context, units: u64) WorkloadError!void {
+                for (0..units) |_| for (c.twins[k]) |twin| {
+                    c.total += @intFromBool(security.confusable(twin[0], twin[1], .{}, c.buffers) != null);
                     std.mem.doNotOptimizeAway(c.total);
                 };
             }
@@ -87,8 +99,8 @@ const rows = blk: {
     var out: [5 * texts.len + 1]Row = undefined;
     for (texts, 0..) |t, k| {
         out[5 * k] = .{ .name = "skeleton " ++ t.name, .unit = "1024 identifiers", .run = Context.skeletons(k, .ltr) };
-        out[5 * k + 1] = .{ .name = "confusable " ++ t.name, .unit = "1024 identifiers", .run = Context.confusables(k, false) };
-        out[5 * k + 2] = .{ .name = "confusable with itself " ++ t.name, .unit = "1024 identifiers", .run = Context.confusables(k, true) };
+        out[5 * k + 1] = .{ .name = "confusable " ++ t.name, .unit = "1024 identifiers", .run = Context.confusables(k) };
+        out[5 * k + 2] = .{ .name = "confusable with its twin " ++ t.name, .unit = "1024 identifiers", .run = Context.confusableTwins(k) };
         out[5 * k + 3] = .{ .name = "restriction level " ++ t.name, .unit = "1024 identifiers", .run = Context.levels(k) };
         out[5 * k + 4] = .{ .name = "check " ++ t.name, .unit = "1024 identifiers", .run = Context.checks(k) };
     }
@@ -128,11 +140,15 @@ fn identifiersOf(gpa: std.mem.Allocator, from: []const []const u8) ![][]const u8
 pub fn main(init: std.process.Init) !void {
     const arena = init.arena.allocator();
     const args = try init.minimal.args.toSlice(arena);
-    var c: Context = .{ .names = undefined, .buffers = undefined, .out = try arena.alloc(u8, 4096) };
+    var c: Context = .{ .names = undefined, .twins = undefined, .buffers = undefined, .out = try arena.alloc(u8, 4096) };
     var longest: usize = 0;
     for (texts, 0..) |t, k| {
         c.names[k] = try identifiersOf(arena, try words(arena, t.sentence));
-        for (c.names[k]) |name| longest = @max(longest, name.len);
+        c.twins[k] = try arena.alloc([2][]const u8, identifiers);
+        for (c.names[k], c.twins[k]) |name, *twin| {
+            twin.* = .{ try std.mem.concat(arena, u8, &.{ name, "l" }), try std.mem.concat(arena, u8, &.{ name, "I" }) };
+            longest = @max(longest, twin[0].len);
+        }
     }
     for (&c.buffers) |*b| b.* = .{
         .levels = try arena.alloc(bidi.Level, longest),

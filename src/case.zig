@@ -328,6 +328,7 @@ pub const Match = enum {
 /// tailors the folding of `.default` and `.canonical` (Turkic dotted and
 /// dotless i).
 pub fn equal(comptime match: Match, a: []const u8, b: []const u8, options: Options) bool {
+    if (std.mem.eql(u8, a, b)) return true;
     var x = matcher(match, a, options);
     var y = matcher(match, b, options);
     while (true) {

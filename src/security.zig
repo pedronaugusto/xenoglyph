@@ -618,15 +618,18 @@ pub const Confusability = enum { single_script, mixed_script, whole_script };
 /// `buffers` one for each, as `skeleton` takes them.
 pub fn confusable(a: []const u8, b: []const u8, options: Options, buffers: [2]Buffers) ?Confusability {
     aegis.assert.invariant(buffers[0].runs.len == 0 or buffers[0].runs.ptr != buffers[1].runs.ptr, "the two texts' skeletons have buffers of their own");
-    var ka: Skeleton = .init(a, options, buffers[0]);
-    var kb: Skeleton = .init(b, options, buffers[1]);
-    while (true) {
-        const x = ka.next();
-        if (x != kb.next()) return null;
-        if (x == null) break;
+    const same = std.mem.eql(u8, a, b);
+    if (!same) {
+        var ka: Skeleton = .init(a, options, buffers[0]);
+        var kb: Skeleton = .init(b, options, buffers[1]);
+        while (true) {
+            const x = ka.next();
+            if (x != kb.next()) return null;
+            if (x == null) break;
+        }
     }
     const sa = resolvedScripts(a);
-    const sb = resolvedScripts(b);
+    const sb = if (same) sa else resolvedScripts(b);
     if (sa.intersects(sb)) return .single_script;
     if (!sa.isEmpty() and !sb.isEmpty()) return .whole_script;
     return .mixed_script;
