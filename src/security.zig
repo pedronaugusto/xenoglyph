@@ -15,9 +15,13 @@ const properties = @import("properties.zig");
 const records = @import("records.zig");
 const utf8 = @import("utf8.zig");
 
+const points = aegis.points;
 const tables = data.security;
 const Writer = std.Io.Writer;
 const Script = properties.Script;
+
+/// What the suite counts of the work here; nothing outside a test build.
+const Point = enum { identifier_type };
 
 // ---------------------------------------------------------------------------
 // The identifier profile
@@ -45,6 +49,7 @@ pub const IdentifierType = packed struct(u16) {
 };
 
 pub fn identifierType(cp: u21) IdentifierType {
+    if (!@inComptime()) points.reached(Point.identifier_type);
     if (cp > 0x10ffff) return .{ .not_character = true };
     return @bitCast(tables.identifier_types.get(cp));
 }
@@ -211,7 +216,11 @@ const recommended = [_]Script{
 /// The strictest restriction level `text` meets (UTS #39 §5.2), with the
 /// General Security Profile as the identifier profile.
 pub fn restrictionLevel(text: []const u8) RestrictionLevel {
-    if (!inProfile(text)) return .unrestricted;
+    return if (inProfile(text)) levelInProfile(text) else .unrestricted;
+}
+
+/// The restriction level of a text the identifier profile allows.
+fn levelInProfile(text: []const u8) RestrictionLevel {
     for (text) |b| {
         if (b >= 0x80) break;
     } else return .ascii_only;
@@ -670,7 +679,8 @@ pub const Failures = packed struct(u8) {
 pub fn check(text: []const u8, allowed: RestrictionLevel) Failures {
     var f: Failures = .{};
     f.restricted = !inProfile(text);
-    f.restriction_level = @backingInt(restrictionLevel(text)) > @backingInt(allowed);
+    const level: RestrictionLevel = if (f.restricted) .unrestricted else levelInProfile(text);
+    f.restriction_level = @backingInt(level) > @backingInt(allowed);
     f.mixed_numbers = mixedNumbers(text);
     marks(text, &f);
     return f;

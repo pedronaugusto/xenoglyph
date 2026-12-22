@@ -122,6 +122,18 @@ test "the checks find what they name" {
     try std.testing.expect(check("a\u{2100}", .unrestricted).restricted);
 }
 
+test "the checks ask the identifier profile once for each code point and its decomposition" {
+    const text = "identifiersinlatinab";
+    var types: Count = .{ .point = "identifier_type" };
+    try types.start();
+    const failures = security.check(text, .ascii_only);
+    try std.testing.expectEqual(2 * text.len, types.stop());
+    try std.testing.expect(!failures.any());
+    // With a code point the profile refuses, no level but the last is met.
+    const refused = security.check("a\u{2100}", .minimally_restrictive);
+    try std.testing.expect(refused.restricted and refused.restriction_level);
+}
+
 test "Identifier_Status and Identifier_Type" {
     try std.testing.expectEqual(security.IdentifierStatus.allowed, security.identifierStatus('a'));
     try std.testing.expectEqual(security.IdentifierStatus.restricted, security.identifierStatus(0x2100));
