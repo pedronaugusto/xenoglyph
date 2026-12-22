@@ -14,14 +14,14 @@ const Encoding = encoding.Encoding;
 fn decodeAll(gpa: std.mem.Allocator, e: Encoding, bytes: []const u8, options: encoding.DecodeOptions) ![]u8 {
     var out: std.Io.Writer.Allocating = .init(gpa);
     errdefer out.deinit();
-    _ = try encoding.decode(e, bytes, &out.writer, options);
+    _ = try encoding.decode(&out.writer, e, bytes, options);
     return out.toOwnedSlice();
 }
 
 fn encodeAll(gpa: std.mem.Allocator, e: Encoding, text: []const u8, options: encoding.EncodeOptions) ![]u8 {
     var out: std.Io.Writer.Allocating = .init(gpa);
     errdefer out.deinit();
-    try encoding.encode(e, text, &out.writer, options);
+    try encoding.encode(&out.writer, e, text, options);
     return out.toOwnedSlice();
 }
 
@@ -111,34 +111,34 @@ test "BOM sniffing, error modes and the replacement encoding" {
     const gpa = std.testing.allocator;
     var out: std.Io.Writer.Allocating = .init(gpa);
     defer out.deinit();
-    try std.testing.expectEqual(Encoding.utf_16le, try encoding.decode(.windows_1252, "\xff\xfeA\x00", &out.writer, .{}));
+    try std.testing.expectEqual(Encoding.utf_16le, try encoding.decode(&out.writer, .windows_1252, "\xff\xfeA\x00", .{}));
     try std.testing.expectEqualStrings("A", out.written());
     out.clearRetainingCapacity();
-    try std.testing.expectEqual(Encoding.utf_8, try encoding.decode(.windows_1252, "\xef\xbb\xbf\xc3\xa9", &out.writer, .{ .bom = .utf_8 }));
+    try std.testing.expectEqual(Encoding.utf_8, try encoding.decode(&out.writer, .windows_1252, "\xef\xbb\xbf\xc3\xa9", .{ .bom = .utf_8 }));
     try std.testing.expectEqualStrings("\u{e9}", out.written());
     out.clearRetainingCapacity();
     // Without BOM handling a BOM is text.
-    _ = try encoding.decode(.utf_8, "\xef\xbb\xbfx", &out.writer, .{ .bom = .none });
+    _ = try encoding.decode(&out.writer, .utf_8, "\xef\xbb\xbfx", .{ .bom = .none });
     try std.testing.expectEqualStrings("\u{feff}x", out.written());
     out.clearRetainingCapacity();
     var d: encoding.Decoder = .init(.shift_jis, .{ .mode = .fatal });
-    try std.testing.expectError(error.Malformed, d.decode("ab\x81\x20", true, &out.writer));
+    try std.testing.expectError(error.Malformed, d.decode(&out.writer, "ab\x81\x20", true));
     try std.testing.expectEqualStrings("ab", out.written());
     try std.testing.expectEqual(@as(u64, 4), d.consumed);
     out.clearRetainingCapacity();
-    _ = try encoding.decode(.replacement, "anything", &out.writer, .{});
+    _ = try encoding.decode(&out.writer, .replacement, "anything", .{});
     try std.testing.expectEqualStrings("\u{fffd}", out.written());
     out.clearRetainingCapacity();
-    try encoding.encode(.windows_1252, "\u{3042}!", &out.writer, .{});
+    try encoding.encode(&out.writer, .windows_1252, "\u{3042}!", .{});
     try std.testing.expectEqualStrings("&#12354;!", out.written());
     out.clearRetainingCapacity();
     var e: encoding.Encoder = .init(.iso_8859_2, .{ .mode = .fatal });
-    try std.testing.expectError(error.Unmappable, e.encode("ok\u{3042}", true, &out.writer));
+    try std.testing.expectError(error.Unmappable, e.encode(&out.writer, "ok\u{3042}", true));
     try std.testing.expectEqual(@as(u21, 0x3042), e.unmappable);
     try std.testing.expectEqualStrings("ok", out.written());
     out.clearRetainingCapacity();
     // ISO-2022-JP writes its references in ASCII, switching back to it.
-    try encoding.encode(.iso_2022_jp, "\u{65e5}\u{1f600}", &out.writer, .{});
+    try encoding.encode(&out.writer, .iso_2022_jp, "\u{65e5}\u{1f600}", .{});
     try std.testing.expectEqualStrings("\x1b$BF|\x1b(B&#128512;", out.written());
 }
 
@@ -162,10 +162,10 @@ fn pieces(_: void, c: *shake.Case) !void {
     var at: usize = 0;
     while (at < bytes.len) {
         const n = shake.gen.intRange(c.source, usize, 0, bytes.len - at);
-        try d.decode(bytes[at..][0..n], false, &out.writer);
+        try d.decode(&out.writer, bytes[at..][0..n], false);
         at += n;
     }
-    try d.decode("", true, &out.writer);
+    try d.decode(&out.writer, "", true);
     try std.testing.expectEqualSlices(u8, whole, out.written());
     // What it decodes to is UTF-8, and encodes, in pieces too, as in one.
     try std.testing.expect(std.unicode.utf8ValidateSlice(whole));
@@ -176,10 +176,10 @@ fn pieces(_: void, c: *shake.Case) !void {
     at = 0;
     while (at < whole.len) {
         const n = shake.gen.intRange(c.source, usize, 0, whole.len - at);
-        try en.encode(whole[at..][0..n], false, &out2.writer);
+        try en.encode(&out2.writer, whole[at..][0..n], false);
         at += n;
     }
-    try en.encode("", true, &out2.writer);
+    try en.encode(&out2.writer, "", true);
     try std.testing.expectEqualSlices(u8, encoded, out2.written());
     // Text with no reference in it decodes back from what it encoded to,
     // where the encoder needed none (html mode leaves `&#` in the text) and
@@ -285,7 +285,7 @@ const Decoded = struct {
 
     fn input(d: *Decoded, bytes: []const u8) !void {
         var w: std.Io.Writer = .fixed(&d.buffer);
-        _ = try encoding.decode(d.e, bytes, &w, .{ .bom = .none });
+        _ = try encoding.decode(&w, d.e, bytes, .{ .bom = .none });
         d.hash.update(w.buffered());
         d.hash.update("\xff");
     }
@@ -316,7 +316,7 @@ test "every encoding decodes and encodes as encoding_rs does, over every input o
         const want_encoded = fields.next().?;
         if (encoding.outputEncoding(e) == e) {
             encoded.clearRetainingCapacity();
-            try encoding.encode(e, all.items, &encoded.writer, .{});
+            try encoding.encode(&encoded.writer, e, all.items, .{});
             var digest: [32]u8 = undefined;
             std.crypto.hash.sha2.Sha256.hash(encoded.written(), &digest, .{});
             try std.testing.expectEqualStrings(want_encoded, &std.fmt.bytesToHex(digest, .lower));

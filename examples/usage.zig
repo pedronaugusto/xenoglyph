@@ -168,20 +168,20 @@ fn encodings() !void {
     // UTF-8 or UTF-16 instead, and `decode` returns what it used.
     var text: [64]u8 = undefined;
     var w: std.Io.Writer = .fixed(&text);
-    std.debug.assert(try xenoglyph.encoding.decode(sjis, "\x93\xfa\x96\x7b", &w, .{}) == .shift_jis);
+    std.debug.assert(try xenoglyph.encoding.decode(&w, sjis, "\x93\xfa\x96\x7b", .{}) == .shift_jis);
     std.debug.assert(std.mem.eql(u8, w.buffered(), "\u{65e5}\u{672c}"));
     // Encoding back: a code point windows-1252 lacks is written as an HTML
     // reference, as a form submission does; `.fatal` stops at it instead.
     var bytes: [64]u8 = undefined;
     var b: std.Io.Writer = .fixed(&bytes);
-    try xenoglyph.encoding.encode(.windows_1252, "caf\u{e9} \u{65e5}", &b, .{});
+    try xenoglyph.encoding.encode(&b, .windows_1252, "caf\u{e9} \u{65e5}", .{});
     std.debug.assert(std.mem.eql(u8, b.buffered(), "caf\xe9 &#26085;"));
     // A stream decodes in pieces of any size: a character split between
     // two pieces is held until the second.
     var decoder: xenoglyph.encoding.Decoder = .init(.gb18030, .{});
     w = .fixed(&text);
-    try decoder.decode("\x81\x30", false, &w);
-    try decoder.decode("\x81\x30", true, &w);
+    try decoder.decode(&w, "\x81\x30", false);
+    try decoder.decode(&w, "\x81\x30", true);
     std.debug.assert(std.mem.eql(u8, w.buffered(), "\u{80}"));
     // --- README:encoding ---
 }

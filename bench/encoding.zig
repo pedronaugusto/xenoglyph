@@ -55,7 +55,7 @@ const Context = struct {
             fn run(c: *Context, units: u64) WorkloadError!void {
                 for (0..units) |_| {
                     var w: std.Io.Writer = .fixed(c.out);
-                    _ = try encoding.decode(cases[n][1], c.bytes[n], &w, .{ .bom = .none });
+                    _ = try encoding.decode(&w, cases[n][1], c.bytes[n], .{ .bom = .none });
                     c.total += w.end;
                     std.mem.doNotOptimizeAway(c.total);
                 }
@@ -68,7 +68,7 @@ const Context = struct {
             fn run(c: *Context, units: u64) WorkloadError!void {
                 for (0..units) |_| {
                     var w: std.Io.Writer = .fixed(c.out);
-                    try encoding.encode(cases[n][1], c.text[cases[n][0]], &w, .{});
+                    try encoding.encode(&w, cases[n][1], c.text[cases[n][0]], .{});
                     c.total += w.end;
                     std.mem.doNotOptimizeAway(c.total);
                 }
@@ -120,7 +120,7 @@ pub fn main(init: std.process.Init) !void {
             }
         } else {
             // Every text is wholly in each of its encodings.
-            try encoding.encode(case[1], c.text[case[0]], &w.writer, .{ .mode = .fatal });
+            try encoding.encode(&w.writer, case[1], c.text[case[0]], .{ .mode = .fatal });
         }
         c.bytes[n] = w.written();
     }

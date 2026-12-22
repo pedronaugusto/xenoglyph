@@ -112,16 +112,16 @@ pub const EncodeError = Writer.Error || error{
 
 /// Decodes all of `bytes` to UTF-8 into `w`; returns the encoding used,
 /// which a BOM may have chosen.
-pub fn decode(encoding: Encoding, bytes: []const u8, w: *Writer, options: DecodeOptions) DecodeError!Encoding {
+pub fn decode(w: *Writer, encoding: Encoding, bytes: []const u8, options: DecodeOptions) DecodeError!Encoding {
     var d: Decoder = .init(encoding, options);
-    try d.decode(bytes, true, w);
+    try d.decode(w, bytes, true);
     return d.encoding;
 }
 
 /// Encodes all of the UTF-8 `text` into `w`.
-pub fn encode(encoding: Encoding, text: []const u8, w: *Writer, options: EncodeOptions) EncodeError!void {
+pub fn encode(w: *Writer, encoding: Encoding, text: []const u8, options: EncodeOptions) EncodeError!void {
     var e: Encoder = .init(encoding, options);
-    try e.encode(text, true, w);
+    try e.encode(w, text, true);
 }
 
 // ---------------------------------------------------------------------------
@@ -345,7 +345,7 @@ pub const Decoder = struct {
     /// Decodes `input`, the next piece of the stream, to UTF-8 into `w`;
     /// `last` when it is the stream's end. What a sequence split between
     /// pieces needs is held until the next.
-    pub fn decode(d: *Decoder, input: []const u8, last: bool, w: *Writer) DecodeError!void {
+    pub fn decode(d: *Decoder, w: *Writer, input: []const u8, last: bool) DecodeError!void {
         var out: Out = .init(w);
         var rest = input;
         if (!d.sniffed) {
@@ -1159,7 +1159,7 @@ pub const Encoder = struct {
     /// Encodes `input`, the next piece of a UTF-8 stream, into `w`; `last`
     /// when it is the stream's end. Ill-formed UTF-8 reads as U+FFFD, as
     /// xenoglyph decodes it everywhere.
-    pub fn encode(e: *Encoder, input: []const u8, last: bool, w: *Writer) EncodeError!void {
+    pub fn encode(e: *Encoder, w: *Writer, input: []const u8, last: bool) EncodeError!void {
         var out: Out = .init(w);
         switch (e.encoding) {
             // What came before an unmappable code point is written, then the error.
@@ -1527,10 +1527,10 @@ test "labels, names and a round trip" {
     try std.testing.expectEqualStrings("Shift_JIS", name(.shift_jis));
     var buffer: [64]u8 = undefined;
     var w: Writer = .fixed(&buffer);
-    try encode(.shift_jis, "\u{65e5}\u{672c}", &w, .{});
+    try encode(&w, .shift_jis, "\u{65e5}\u{672c}", .{});
     try std.testing.expectEqualSlices(u8, "\x93\xfa\x96\x7b", w.buffered());
     var back: [64]u8 = undefined;
     var w2: Writer = .fixed(&back);
-    _ = try decode(.shift_jis, w.buffered(), &w2, .{});
+    _ = try decode(&w2, .shift_jis, w.buffered(), .{});
     try std.testing.expectEqualStrings("\u{65e5}\u{672c}", w2.buffered());
 }
