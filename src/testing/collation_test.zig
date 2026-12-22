@@ -280,6 +280,63 @@ test "under numeric, runs of digits order as the numbers they write, leading zer
     try shakedown.check(std.testing.allocator, {}, numbers, .{ .cases = 2000 });
 }
 
+/// What the elements of a text can reach across: letters and the marks they
+/// contract with, contractions of other scripts, variables, digits,
+/// ignorables, and sequences that are not UTF-8.
+const beginnings = [_][]const u8{ "a", "B", "l", "L", "\u{b7}", "-", " ", "0", "12", "\u{661}", "\u{301}", "\u{323}", "\u{e40}", "\u{e01}", "\u{fb2}", "\u{f71}", "\u{f80}", "\u{ad}", "\u{4e00}", "\u{ac00}", "\xff", "\xe2\x82" };
+
+fn appendPieces(case: *shakedown.Case, out: *std.ArrayList(u8), most: usize) !void {
+    for (0..gen.intRange(case.source, usize, 0, most)) |_| try out.appendSlice(case.gpa, gen.oneOf(case.source, []const u8, &beginnings));
+}
+
+fn sharedBeginnings(_: void, case: *shakedown.Case) anyerror!void {
+    const o = optionsOf(case);
+    var a: std.ArrayList(u8) = .empty;
+    try appendPieces(case, &a, 10);
+    var b: std.ArrayList(u8) = .empty;
+    try b.appendSlice(case.gpa, a.items);
+    try appendPieces(case, &a, 4);
+    try appendPieces(case, &b, 4);
+    case.note("a: {any}\nb: {any}", .{ a.items, b.items });
+    var ka: std.Io.Writer.Allocating = .init(case.gpa);
+    var kb: std.Io.Writer.Allocating = .init(case.gpa);
+    try collation.sortKey(a.items, &ka.writer, o);
+    try collation.sortKey(b.items, &kb.writer, o);
+    try std.testing.expectEqual(std.mem.order(u8, ka.written(), kb.written()), collation.compare(a.items, b.items, o));
+}
+
+test "texts that begin alike compare as their whole sort keys do, under any options" {
+    try shakedown.check(std.testing.allocator, {}, sharedBeginnings, .{ .cases = 4000 });
+}
+
+test "no contraction holds ASCII past its first code point" {
+    for (@import("../data.zig").collation.contractions) |c| {
+        for (c[0][0..c[1]]) |cp| try std.testing.expect(cp >= 0x80);
+    }
+}
+
+const Count = @import("count.zig").Count;
+
+test "comparing reads nothing of equal texts, and of a long shared beginning only its end" {
+    const a: [1000]u8 = @splat('a');
+    var b = a;
+    var classes: Count = .{ .point = "combining_class" };
+    for (std.enums.values(collation.Strength)) |strength| {
+        b[b.len - 1] = 'a';
+        try classes.start();
+        const same = collation.compare(&a, &b, .{ .strength = strength });
+        try std.testing.expectEqual(@as(usize, 0), classes.stop());
+        try std.testing.expectEqual(std.math.Order.eq, same);
+        // Each of 1,000 letters, twice at least, were the texts read whole.
+        b[b.len - 1] = 'b';
+        try classes.start();
+        const order = collation.compare(&a, &b, .{ .strength = strength });
+        const read = classes.stop();
+        try std.testing.expect(read > 0 and read <= 16);
+        try std.testing.expectEqual(std.math.Order.lt, order);
+    }
+}
+
 test "options do what they say on a few texts" {
     const order = collation.compare;
     try std.testing.expectEqual(std.math.Order.lt, order("a", "A", .{}));

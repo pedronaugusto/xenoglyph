@@ -37,6 +37,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `word.boundaryAfter` and `sentence.boundaryAfter` at the end of the text, of an empty one too, give that end.
 - `security.skeleton` and `security.confusable` read a run of more than 32 marks a few times for each combining class
   in it: a cost proportional to the run and its classes, as normalizing's is.
+### Changed
+
+- `collation.compare` answers for equal texts from their bytes, and reads two texts that begin alike from the last ASCII letter they share that begins no contraction, at every level. The order is the same.
 
 ## [0.6.3] - 2026-12-20
 

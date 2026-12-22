@@ -7,10 +7,15 @@ const std = @import("std");
 const aegis = @import("aegis");
 const data = @import("data.zig");
 
+const points = aegis.points;
 const tables = data.normalization;
+
+/// What the suite counts of the work here; nothing outside a test build.
+const Point = enum { combining_class };
 
 /// Canonical_Combining_Class.
 pub fn combiningClass(cp: u21) u8 {
+    if (!@inComptime()) points.reached(Point.combining_class);
     if (cp > 0x10ffff) return 0;
     return tables.ccc.get(cp);
 }

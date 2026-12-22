@@ -2,8 +2,9 @@
 //! [--row PREFIX]` by hand. A unit is 1,024 names in one language, made of
 //! the words of a sentence of bench/texts (CJK cut into four code points),
 //! sorted by `compare` or each given its sort key; or one comparison of two
-//! texts of 16 KiB that differ only in their last accent, which every level
-//! reads to its end. CI compiles this and times nothing.
+//! texts of 16 KiB that differ in a soft hyphen before the first, which no
+//! level weighs, and in their last accent, so that a level reads both to
+//! their end. CI compiles this and times nothing.
 const std = @import("std");
 const xenoglyph = @import("xenoglyph");
 const shakedown = @import("shakedown");
@@ -129,7 +130,7 @@ pub fn main(init: std.process.Init) !void {
     var text: std.ArrayList(u8) = .empty;
     while (text.items.len < size) try text.appendSlice(arena, texts[0].sentence);
     try text.appendSlice(arena, "e");
-    c.late[0] = text.items;
+    c.late[0] = try std.mem.concat(arena, u8, &.{ "\u{ad}", text.items });
     c.late[1] = try std.mem.concat(arena, u8, &.{ text.items[0 .. text.items.len - 1], "\u{e9}" });
     var buffer: [4096]u8 = undefined;
     var writer = std.Io.File.stdout().writerStreaming(init.io, &buffer);

@@ -59,6 +59,9 @@ buffers; `sortKey(writer, text, options)` writes bytes that compare as the strin
 - Data: CLDR's allkeys_CLDR.txt and DUCET's implicit weights, one 32-bit element inline per code point where it has
   one, or a run in a shared array (expansions, contraction starters); implicit weights as UTS #10 computes them, so
   Han sorts by the implicit order CLDR's tests use (ICU's radical-stroke order is its own choice).
+- Equal bytes are equal at every level, and texts that begin alike are read from the last ASCII letter of what they
+  share that begins no contraction (`opens` says why nothing reaches across it). Sort keys, always written whole, are
+  what the suite checks this against.
 - Input is always taken through NFD (`normalize.Iterator(.nfd)`): one path. An FCD shortcut is a speed question.
 - Discontiguous contractions look through 32 non-starters, normalization's run buffer.
 - Numeric: a number carries the primary just below the digit zero's, its digit count, then digit pairs, so numbers

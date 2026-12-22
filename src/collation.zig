@@ -368,20 +368,50 @@ fn levels(options: Options) std.EnumSet(Level) {
 
 /// How `a` sorts against `b`.
 pub fn compare(a: []const u8, b: []const u8, options: Options) std.math.Order {
+    // The same bytes weigh the same at every level.
+    const shared = std.mem.findDiff(u8, a, b) orelse return .eq;
+    const start = lastOpening(a[0..shared]);
+    const rest_a = a[start..];
+    const rest_b = b[start..];
     const set = levels(options);
     inline for (comptime std.enums.values(Level)) |level| if (set.contains(level)) {
-        const order = compareAt(level, a, b, options);
+        const order = compareAt(level, rest_a, rest_b, options);
         if (order != .eq) return order;
     };
     if (options.strength != .identical) return .eq;
-    var x: normalize.Iterator(.nfd) = .init(a);
-    var y: normalize.Iterator(.nfd) = .init(b);
+    var x: normalize.Iterator(.nfd) = .init(rest_a);
+    var y: normalize.Iterator(.nfd) = .init(rest_b);
     while (true) {
         const p = x.next();
         const q = y.next();
         if (p == null or q == null) return std.math.order(@intFromBool(p != null), @intFromBool(q != null));
         if (p.? != q.?) return std.math.order(p.?, q.?);
     }
+}
+
+/// Where two texts that both begin with `shared` can be read from: its last
+/// byte that `opens`, or its start. What lies before weighs the same in
+/// both, at every level.
+fn lastOpening(shared: []const u8) usize {
+    var at = shared.len;
+    while (at > 0) {
+        at -= 1;
+        if (opens(shared[at])) return at;
+    }
+    return 0;
+}
+
+/// Whether a text's elements up to `byte`, and those from it on, are what
+/// they would be were it cut in two there: an ASCII letter that begins no
+/// contraction. It is a starter that ends any sequence before it, so
+/// neither decoding nor normalizing crosses the cut. No contraction holds
+/// ASCII past its first code point (the suite asks the table), and a letter
+/// ends a number. Its one element has a primary and is not variable, so
+/// `.shifted` weighs it, and what follows, without looking before it.
+fn opens(byte: u8) bool {
+    if (!std.ascii.isAlphabetic(byte)) return false;
+    const value = tables.collation.get(byte);
+    return value & 3 == 2 and value >> 16 != 0;
 }
 
 fn compareAt(comptime level: Level, a: []const u8, b: []const u8, options: Options) std.math.Order {
