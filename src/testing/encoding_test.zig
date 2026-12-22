@@ -370,6 +370,30 @@ test "well-formed UTF-8 decodes to a writer in one piece, ASCII as any other tex
     }
 }
 
+test "a run of UTF-8 longer than the writer's buffer, or than what is left of it, is written whole" {
+    var text: [1100]u8 = undefined;
+    for (&text, 0..) |*c, i| c.* = 'a' + @as(u8, @intCast(i % 26));
+    var buffer: [1000]u8 = undefined;
+    for ([_]usize{ 0, 63, 64, 100, 1000 }) |size| for ([_]usize{ 1, 40, 65, 101, 1000, 1024, 1100 }) |len| {
+        const run = text[0..len];
+        var counting: shake.CountingWriter = .init(buffer[0..size], .{ .keep = std.testing.allocator });
+        defer counting.deinit();
+        // The second and third find the buffer partly full.
+        _ = try encoding.decode(.utf_8, run, &counting.writer, .{ .bom = .none });
+        _ = try encoding.decode(.utf_8, run, &counting.writer, .{ .bom = .none });
+        try encoding.encode(.utf_8, run, &counting.writer, .{});
+        try counting.writer.flush();
+        const written = counting.written();
+        try std.testing.expectEqual(3 * len, written.len);
+        for (0..3) |k| try std.testing.expectEqualStrings(run, written[k * len ..][0..len]);
+    };
+    // A fixed writer takes what fits it exactly.
+    var fixed: std.Io.Writer = .fixed(buffer[0..100]);
+    _ = try encoding.decode(.utf_8, text[0..70], &fixed, .{ .bom = .none });
+    _ = try encoding.decode(.utf_8, text[70..100], &fixed, .{ .bom = .none });
+    try std.testing.expectEqualStrings(text[0..100], fixed.buffered());
+}
+
 test "ISO-2022-JP reads half-width katakana and writes it full-width, as the standard's encoder does" {
     const gpa = std.testing.allocator;
     // The nightly's case (seed 1314924917): U+FF9C, encoded, reads back U+30EF.
