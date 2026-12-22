@@ -257,6 +257,37 @@ test "a starter's combining class is read once" {
     }
 }
 
+test "composition searches the pairs for no starter that composes with nothing before it" {
+    var searches: Count = .{ .point = "pair_search" };
+    const letters: [1000]u8 = @splat('a');
+    const han: [1000][3]u8 = @splat("\u{4e00}".*);
+    for ([_][]const u8{ &letters, std.mem.asBytes(&han) }) |text| {
+        var it: normalize.Iterator(.nfc) = .init(text);
+        try searches.start();
+        while (it.next() != null) {}
+        try std.testing.expectEqual(@as(usize, 0), searches.stop());
+    }
+    // U+09C7 and U+09BE, both starters, compose to U+09CB.
+    var it: normalize.Iterator(.nfc) = .init("\u{9c7}\u{9be}");
+    try searches.start();
+    const composite = it.next();
+    try std.testing.expectEqual(@as(usize, 1), searches.stop());
+    try std.testing.expectEqual(@as(?u21, 0x9cb), composite);
+}
+
+test "NFC_Quick_Check is maybe for every code point that composes with one before it" {
+    // The pairs' second code points, then the vowels and finals of Hangul.
+    for (@import("../data.zig").normalization.pair_keys) |key| try expectMaybe(@truncate(key));
+    for (0x1161..0x1176) |cp| try expectMaybe(@intCast(cp));
+    for (0x11a8..0x11c3) |cp| try expectMaybe(@intCast(cp));
+}
+
+fn expectMaybe(cp: u21) !void {
+    const classes = @import("../classes.zig");
+    const q: classes.QuickCheck = @bitCast(@import("../data.zig").normalization.quick_check.get(cp));
+    try std.testing.expect(q.nfc_maybe);
+}
+
 test "every primary composite is a starter" {
     for (@import("../data.zig").normalization.pair_composites) |cp| try std.testing.expectEqual(@as(u8, 0), normalize.combiningClass(cp));
 }

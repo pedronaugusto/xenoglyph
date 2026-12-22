@@ -44,6 +44,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `normalize.equal`, `case.equal` and `security.confusable` answer for two texts of the same bytes without transforming them.
 - `security.check` tests the text against the identifier profile once, where its restriction level tested it again.
 - Normalizing, collating, caseless matching and skeletons read each starter's combining class once, not twice.
+- Composing (`.nfc`, `.nfkc`, `.nfkc_casefold`, `security.check`) searches the pairs only for a code point that composes with something before it.
 
 ## [0.6.3] - 2026-12-20
 

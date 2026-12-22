@@ -5,13 +5,14 @@
 //! matches. Nothing allocates.
 const std = @import("std");
 const aegis = @import("aegis");
+const classes = @import("classes.zig");
 const data = @import("data.zig");
 
 const points = aegis.points;
 const tables = data.normalization;
 
 /// What the suite counts of the work here; nothing outside a test build.
-const Point = enum { combining_class };
+const Point = enum { combining_class, pair_search };
 
 /// Canonical_Combining_Class.
 pub fn combiningClass(cp: u21) u8 {
@@ -44,6 +45,7 @@ pub fn compose(first: u21, second: u21) ?u21 {
         return hangul.s_base + ((first - hangul.l_base) * hangul.v_count + second - hangul.v_base) * hangul.t_count;
     if (hangul.syllable(first) and (first - hangul.s_base) % hangul.t_count == 0 and second > hangul.t_base and second < hangul.t_base + hangul.t_count)
         return first + (second - hangul.t_base);
+    if (!@inComptime()) points.reached(Point.pair_search);
     const key = (@as(u64, first) << 21) | second;
     const keys = &tables.pair_keys;
     var low: usize = 0;
@@ -54,6 +56,14 @@ pub fn compose(first: u21, second: u21) ?u21 {
     }
     if (low < keys.len and keys[low] == key) return tables.pair_composites[low];
     return null;
+}
+
+/// Whether `cp` composes with some code point before it: what
+/// NFC_Quick_Check=Maybe says, vowel and final jamo included. Few starters
+/// do, so one lookup spares nearly every pair of them the search.
+fn composesBack(cp: u21) bool {
+    const q: classes.QuickCheck = @bitCast(tables.quick_check.get(cp));
+    return q.nfc_maybe;
 }
 
 /// Canonical ordering, and for `composes` canonical composition, of the
@@ -165,7 +175,7 @@ pub fn Canonical(comptime Source: type, comptime composes: bool) type {
                 const cp = it.source.next() orelse break;
                 if (combiningClass(cp) == 0) {
                     it.finish(s != null);
-                    if (composes and it.len == 1 and s != null) {
+                    if (composes and it.len == 1 and s != null and composesBack(cp)) {
                         if (compose(it.buffer[0], cp)) |composite| {
                             it.buffer[0] = composite;
                             s = composite;
