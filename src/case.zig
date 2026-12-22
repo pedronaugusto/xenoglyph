@@ -145,18 +145,20 @@ fn folded(cp: u21, r: classes.Case, language: Language, buffer: *[3]u21) []const
     return buffer[0..1];
 }
 
-/// What the casing contexts read behind a position, carried forward.
+/// What the casing contexts read behind a position, carried forward;
+/// folding reads none, and leaves it as it starts.
 pub const Behind = struct {
     /// Final_Sigma: a cased letter, then case-ignorables.
     cased: bool = false,
     /// After_Soft_Dotted: a Soft_Dotted character, then no character of
-    /// combining class 0 or 230.
+    /// combining class 0 or 230. Kept for a language alone, as `capital_i`.
     soft_dotted: bool = false,
     /// After_I: an `I`, then no character of combining class 0 or 230.
     capital_i: bool = false,
 
-    fn push(b: *Behind, cp: u21, r: classes.Case) void {
+    fn push(b: *Behind, cp: u21, r: classes.Case, language: Language) void {
         b.cased = if (r.case_ignorable) b.cased or r.cased else r.cased;
+        if (language == .none) return;
         const class = normalize.combiningClass(cp);
         if (class == 0 or class == 230) {
             b.soft_dotted = r.soft_dotted;
@@ -247,10 +249,12 @@ pub fn Iterator(comptime mapping: Mapping) type {
                     } else if (d.code_point == 0x307 and it.options.language == .lithuanian and it.behind.soft_dotted and it.dot_titled) {
                         // The dot of a titlecased i: removed, as in uppercase.
                     } else it.map(.lower, d.code_point, r, after);
-                    const class = normalize.combiningClass(d.code_point);
-                    if (class == 0 or class == 230) it.dot_titled = titled_now and r.soft_dotted;
+                    if (it.options.language == .lithuanian) {
+                        const class = normalize.combiningClass(d.code_point);
+                        if (class == 0 or class == 230) it.dot_titled = titled_now and r.soft_dotted;
+                    }
                 } else it.map(mapping, d.code_point, r, after);
-                it.behind.push(d.code_point, r);
+                if (mapping != .fold) it.behind.push(d.code_point, r, it.options.language);
                 it.at = after;
             }
             defer it.index += 1;

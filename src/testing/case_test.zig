@@ -152,6 +152,20 @@ test "a text matches itself caselessly with no code point read" {
     }
 }
 
+test "a mapping reads combining classes only for a language whose contexts ask" {
+    const text: [1000]u8 = @splat('a');
+    var classes: Count = .{ .point = "combining_class" };
+    inline for (comptime std.enums.values(case.Mapping)) |mapping| {
+        for ([_]case.Language{ .none, .lithuanian }) |language| {
+            var it: case.Iterator(mapping) = .init(&text, .{ .language = language });
+            try classes.start();
+            while (it.next() != null) {}
+            const read = classes.stop();
+            if (language == .none or mapping == .fold) try std.testing.expectEqual(@as(usize, 0), read) else try std.testing.expect(read >= text.len);
+        }
+    }
+}
+
 test "a non-starter maps to its own class or to nothing, but U+0345, which the caseless matches hold to the end of its run" {
     // What `case.equal` relies on to order once where the definitions order
     // twice: every non-starter the matches' mappings give a starter (or any

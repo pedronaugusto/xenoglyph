@@ -45,6 +45,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `security.check` tests the text against the identifier profile once, where its restriction level tested it again.
 - Normalizing, collating, caseless matching and skeletons read each starter's combining class once, not twice.
 - Composing (`.nfc`, `.nfkc`, `.nfkc_casefold`, `security.check`) searches the pairs only for a code point that composes with something before it.
+- `case.write`, `case.Iterator` and `case.equal(.default)` read no combining class without a language; `case.Iterator`'s `behind` then keeps `cased` alone, and nothing when folding.
 
 ## [0.6.3] - 2026-12-20
 
