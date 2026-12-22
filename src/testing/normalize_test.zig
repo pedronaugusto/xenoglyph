@@ -5,6 +5,7 @@
 //! its quick check's `no` is sound.
 const std = @import("std");
 const ucd = @import("ucd");
+const canonical = @import("../canonical.zig");
 const normalize = @import("../normalize.zig");
 
 fn encode(field: []const u8, out: []u8) ![]const u8 {
@@ -238,9 +239,9 @@ test "a text equals itself in every form with no code point read" {
         try std.testing.expect(same);
         // Texts of different bytes are still read: the counted point is on the way.
         try classes.start();
-        const canonical = normalize.equal(form, text, std.mem.asBytes(&composed));
+        const equivalent = normalize.equal(form, text, std.mem.asBytes(&composed));
         try std.testing.expect(classes.stop() > 0);
-        try std.testing.expect(canonical);
+        try std.testing.expect(equivalent);
     }
 }
 
@@ -254,6 +255,54 @@ test "a starter's combining class is read once" {
         while (it.next() != null) given += 1;
         try std.testing.expectEqual(text.len, classes.stop());
         try std.testing.expectEqual(text.len, given);
+    }
+}
+
+/// Code points as a source of canonical ordering, counting the positions
+/// taken of it.
+const Counted = struct {
+    code_points: []const u21,
+    at: usize = 0,
+    positions: *usize,
+
+    pub const Position = struct {
+        at: usize,
+
+        pub fn eql(a: Position, b: Position) bool {
+            return a.at == b.at;
+        }
+    };
+
+    pub fn position(c: *const Counted) Position {
+        c.positions.* += 1;
+        return .{ .at = c.at };
+    }
+
+    pub fn lastPosition(c: *const Counted) Position {
+        c.positions.* += 1;
+        return .{ .at = c.at - 1 };
+    }
+
+    pub fn seek(c: *Counted, p: Position) void {
+        c.at = p.at;
+    }
+
+    pub fn next(c: *Counted) ?u21 {
+        if (c.at == c.code_points.len) return null;
+        defer c.at += 1;
+        return c.code_points[c.at];
+    }
+};
+
+test "canonical ordering takes a position of its source only where a run has non-starters" {
+    const letters: [1000]u21 = @splat('a');
+    var accented: [400]u21 = undefined;
+    for (&accented, 0..) |*cp, i| cp.* = ([4]u21{ 'a', 'b', 0x301, 0x323 })[i % 4];
+    for ([_][]const u21{ &letters, &accented }, [_]usize{ 0, 100 }) |code_points, want| {
+        var positions: usize = 0;
+        var it: canonical.Canonical(Counted, true) = .{ .source = .{ .code_points = code_points, .positions = &positions } };
+        while (it.next() != null) {}
+        try std.testing.expectEqual(want, positions);
     }
 }
 

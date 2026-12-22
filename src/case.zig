@@ -397,6 +397,14 @@ fn Mapped(comptime match: Match) type {
             return .{ .at = s.* };
         }
 
+        /// The position of the code point `next` gave last: still in `out`,
+        /// one place back.
+        pub fn lastPosition(s: *const Self) Position {
+            var p = s.position();
+            p.at.out.at -= 1;
+            return p;
+        }
+
         pub fn seek(s: *Self, p: Position) void {
             s.* = p.at;
         }

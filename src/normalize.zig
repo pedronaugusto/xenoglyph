@@ -156,6 +156,11 @@ fn Decomposer(comptime decomposition: Decomposition) type {
             return .{ .byte = d.next_byte, .index = 0 };
         }
 
+        /// The position of the code point `next` gave last.
+        pub fn lastPosition(d: *const Self) Position {
+            return .{ .byte = d.byte, .index = d.index - 1 };
+        }
+
         pub fn next(d: *Self) ?u21 {
             // An NFKC_Casefold mapping may be empty.
             while (d.index == d.expansion.len) {

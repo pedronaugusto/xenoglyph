@@ -6,6 +6,8 @@ const security = @import("../security.zig");
 const ucd = @import("ucd");
 
 const bidi = @import("../bidi.zig");
+const normalize = @import("../normalize.zig");
+const utf8 = @import("../utf8.zig");
 const Count = @import("count.zig").Count;
 
 /// Buffers for a skeleton of `text` in display order, from `gpa`.
@@ -190,6 +192,48 @@ test "skeletons are idempotent, and a text shown in logical order has its logica
     try shakedown.check(std.testing.allocator, {}, idempotent, .{ .cases = 3000 });
 }
 
+/// The logical skeleton a step at a time, each step over the whole text: a
+/// code point alone has its prototype's NFD for skeleton.
+fn plainSkeleton(gpa: std.mem.Allocator, text: []const u8) ![]const u8 {
+    var decomposed: std.Io.Writer.Allocating = .init(gpa);
+    try normalize.write(.nfd, text, &decomposed.writer);
+    var mapped: std.Io.Writer.Allocating = .init(gpa);
+    var it: utf8.Iterator = .init(decomposed.written());
+    while (it.next()) |cp| {
+        var bytes: [4]u8 = undefined;
+        try mapped.writer.writeAll(try skeletonIn(gpa, bytes[0..try std.unicode.utf8Encode(cp, &bytes)], .logical));
+    }
+    var ordered: std.Io.Writer.Allocating = .init(gpa);
+    try normalize.write(.nfd, mapped.written(), &ordered.writer);
+    return ordered.written();
+}
+
+/// Blocks of combining marks, many with a prototype of another class, of
+/// several code points or that is a starter, and default ignorables.
+const mark_ranges = [_][2]u21{ .{ 0x300, 0x36f }, .{ 0x591, 0x5c7 }, .{ 0x610, 0x61a }, .{ 0x64b, 0x65f }, .{ 0x6d6, 0x6ed }, .{ 0x1ab0, 0x1ace }, .{ 0x20d0, 0x20f0 }, .{ 0x200b, 0x200d } };
+
+fn longRuns(_: void, case: *shakedown.Case) anyerror!void {
+    var text: std.ArrayList(u8) = .empty;
+    for (0..gen.intRange(case.source, usize, 1, 3)) |_| {
+        // Runs of marks past the 32 that ordering buffers.
+        if (gen.boolean(case.source)) try appendCodePoint(case.gpa, &text, gen.oneOf(case.source, u21, &interesting));
+        for (0..gen.intRange(case.source, usize, 0, 60)) |_| {
+            const range = gen.oneOf(case.source, [2]u21, &mark_ranges);
+            try appendCodePoint(case.gpa, &text, gen.intRange(case.source, u21, range[0], range[1]));
+        }
+    }
+    case.note("text: {any}", .{text.items});
+    try std.testing.expectEqualStrings(try plainSkeleton(case.gpa, text.items), try skeletonIn(case.gpa, text.items, .logical));
+}
+
+test "the skeleton of a text with long runs of marks is each step done over the whole text" {
+    try shakedown.check(std.testing.allocator, {}, longRuns, .{ .cases = 1000 });
+}
+
+test "the step that maps to prototypes holds the step before it once" {
+    try std.testing.expect(@sizeOf(security.Mapped) < 2 * @sizeOf(@FieldType(security.Mapped, "inner")));
+}
+
 fn splitmix(state: *u64) u64 {
     state.* +%= 0x9e3779b97f4a7c15;
     var z = state.*;
@@ -309,7 +353,6 @@ test "skeletons, confusables, restriction levels and checks as ICU4C's spoof che
 }
 
 test "ASCII's prototypes are starters in NFD, so ASCII maps byte by byte" {
-    const normalize = @import("../normalize.zig");
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     for (0x20..0x7f) |c| {

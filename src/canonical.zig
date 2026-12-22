@@ -5,7 +5,7 @@
 //! matches. Nothing allocates.
 const std = @import("std");
 const aegis = @import("aegis");
-const classes = @import("classes.zig");
+const QuickCheck = @import("classes.zig").QuickCheck;
 const data = @import("data.zig");
 
 const points = aegis.points;
@@ -62,15 +62,18 @@ pub fn compose(first: u21, second: u21) ?u21 {
 /// NFC_Quick_Check=Maybe says, vowel and final jamo included. Few starters
 /// do, so one lookup spares nearly every pair of them the search.
 fn composesBack(cp: u21) bool {
-    const q: classes.QuickCheck = @bitCast(tables.quick_check.get(cp));
+    const q: QuickCheck = @bitCast(tables.quick_check.get(cp));
     return q.nfc_maybe;
 }
 
 /// Canonical ordering, and for `composes` canonical composition, of the
 /// fully decomposed code points `Source` gives: anything with `next() ?u21`,
-/// `position() Source.Position` and `seek(Source.Position)`. A run is
-/// ordered in a buffer of 32 code points; a longer run is read again from
-/// where it starts once for each combining class in it.
+/// `position() Source.Position`, `lastPosition()` (where it stood before the
+/// code point `next` gave last) and `seek(Source.Position)`. A run is ordered
+/// in a buffer of 32 code points; a longer run is read again from where its
+/// non-starters start once for each combining class in it. A position may hold
+/// all of its source's state, so one is taken only of a run that has
+/// non-starters.
 ///
 /// A source for which reading a run again costs more than passing over its
 /// code points has `restrict(class)` too: from there it may leave out the
@@ -149,12 +152,11 @@ pub fn Canonical(comptime Source: type, comptime composes: bool) type {
             }
             // Only at the start of the text, or after a long run, which ends
             // where a starter is next.
-            const before = it.source.position();
             const first = it.source.next() orelse return false;
             if (combiningClass(first) != 0) {
                 // At the start of the text: the run has no starter, and its
                 // non-starters begin with this one.
-                it.source.seek(before);
+                it.source.seek(it.source.lastPosition());
                 it.gather(null);
             } else {
                 it.buffer[0] = first;
@@ -170,7 +172,8 @@ pub fn Canonical(comptime Source: type, comptime composes: bool) type {
         /// stands.
         fn gather(it: *Self, starter: ?u21) void {
             var s = starter;
-            var from = it.source.position();
+            // Where the run's non-starters begin, once it has one.
+            var marks: Position = undefined;
             while (true) {
                 const cp = it.source.next() orelse break;
                 if (combiningClass(cp) == 0) {
@@ -179,14 +182,14 @@ pub fn Canonical(comptime Source: type, comptime composes: bool) type {
                         if (compose(it.buffer[0], cp)) |composite| {
                             it.buffer[0] = composite;
                             s = composite;
-                            from = it.source.position();
                             continue;
                         }
                     }
                     it.pending = cp;
                     return;
                 }
-                if (it.len == capacity) return it.startLong(s, from);
+                if (it.len == @intFromBool(s != null)) marks = it.source.lastPosition();
+                if (it.len == capacity) return it.startLong(s, marks);
                 it.buffer[it.len] = cp;
                 it.len += 1;
             }

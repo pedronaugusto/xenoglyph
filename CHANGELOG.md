@@ -47,6 +47,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Composing (`.nfc`, `.nfkc`, `.nfkc_casefold`, `security.check`) searches the pairs only for a code point that composes with something before it.
 - `case.write`, `case.Iterator` and `case.equal(.default)` read no combining class without a language; `case.Iterator`'s `behind` then keeps `cased` alone, and nothing when folding.
 - `bidi.Paragraph.resolve` and `bidi.resolveClasses` leave the scratch slots of a paragraph with nothing right-to-left in it unwritten.
+- `case.equal(.canonical)`, `case.equal(.identifier)`, `security.skeleton` and `security.confusable` copy their state to go back to only for a run that has combining marks, where they copied it for every letter; `security.Skeleton` is smaller, holding its first step once.
 
 ## [0.6.3] - 2026-12-20
 

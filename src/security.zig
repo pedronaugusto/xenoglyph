@@ -498,6 +498,11 @@ fn Decomposed(comptime Shown: type) type {
             return .{ .inner = d.inner.position(), .index = 0 };
         }
 
+        /// The position of the code point `next` gave last.
+        pub fn lastPosition(d: *const Self) Position {
+            return .{ .inner = d.before, .index = d.index - 1 };
+        }
+
         pub fn seek(d: *Self, p: Position) void {
             d.inner.seek(p.inner);
             d.len = 0;
@@ -552,38 +557,34 @@ fn Map(comptime Shown: type) type {
         const First = canonical.Canonical(Decomposed(Shown), false);
 
         inner: First,
-        /// The first NFD as it stood before the code point being given out.
-        before: First,
+        /// The prototype of the code point `inner` gave last, being given
+        /// out.
         prototype: Prototype = .{},
         index: u8 = 0,
 
-        const finished = std.math.maxInt(u8);
-
         pub const Position = struct {
+            /// The first NFD after the code point `prototype` is of.
             state: First,
-            /// The prototype's code point next, or `finished`: the first NFD
-            /// stands after the last code point it gave.
+            prototype: Prototype,
+            /// The prototype's code point next, or its length at its end.
             index: u8,
         };
 
         fn init(shown: Shown) Self {
-            const first: First = .{ .source = .{ .inner = shown, .before = shown.position() } };
-            return .{ .inner = first, .before = first };
+            return .{ .inner = .{ .source = .{ .inner = shown, .before = shown.position() } } };
         }
 
         pub fn position(m: *const Self) Position {
-            if (m.index < m.prototype.len) return .{ .state = m.before, .index = m.index };
-            return .{ .state = m.inner, .index = finished };
+            return .{ .state = m.inner, .prototype = m.prototype, .index = m.index };
+        }
+
+        /// The position of the code point `next` gave last.
+        pub fn lastPosition(m: *const Self) Position {
+            return .{ .state = m.inner, .prototype = m.prototype, .index = m.index - 1 };
         }
 
         pub fn seek(m: *Self, p: Position) void {
-            m.inner = p.state;
-            m.prototype = .{};
-            m.index = 0;
-            if (p.index == finished) return;
-            m.before = p.state;
-            m.prototype = .of(m.inner.next() orelse aegis.assert.never("a position inside a prototype has its code point"));
-            m.index = p.index;
+            m.* = .{ .inner = p.state, .prototype = p.prototype, .index = p.index };
         }
 
         /// Leaves out what the second NFD does not need to find a run's
@@ -592,15 +593,12 @@ fn Map(comptime Shown: type) type {
         /// each class of the second reads only for the classes of the first
         /// its code points come from.
         pub fn restrict(m: *Self, class: u8) void {
-            for ([_]*First{ &m.inner, &m.before }) |first| {
-                first.source.only = class;
-                first.narrow();
-            }
+            m.inner.source.only = class;
+            m.inner.narrow();
         }
 
         pub fn next(m: *Self) ?u21 {
             while (m.index == m.prototype.len) {
-                m.before = m.inner;
                 const cp = m.inner.next() orelse return null;
                 if (properties.core(cp).default_ignorable_code_point) continue;
                 m.prototype = .of(cp);
