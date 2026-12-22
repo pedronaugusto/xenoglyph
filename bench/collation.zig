@@ -60,7 +60,7 @@ const Context = struct {
             fn run(c: *Context, units: u64) WorkloadError!void {
                 for (0..units) |_| for (c.list[k]) |name| {
                     var w: std.Io.Writer = .fixed(c.key);
-                    try collation.sortKey(name, &w, .{});
+                    try collation.sortKey(&w, name, .{});
                     c.total += w.end;
                     std.mem.doNotOptimizeAway(c.total);
                 };

@@ -20,7 +20,7 @@ fn utf8Of(line: []const u8, buffer: []u8) !?[]const u8 {
 
 fn keyOf(text: []const u8, options: collation.Options, buffer: []u8) ![]const u8 {
     var w: std.Io.Writer = .fixed(buffer);
-    try collation.sortKey(text, &w, options);
+    try collation.sortKey(&w, text, options);
     return w.buffered();
 }
 
@@ -221,8 +221,8 @@ fn keysAgree(_: void, case: *shakedown.Case) anyerror!void {
     const b = try generated(case);
     var ka: std.Io.Writer.Allocating = .init(case.gpa);
     var kb: std.Io.Writer.Allocating = .init(case.gpa);
-    try collation.sortKey(a, &ka.writer, o);
-    try collation.sortKey(b, &kb.writer, o);
+    try collation.sortKey(&ka.writer, a, o);
+    try collation.sortKey(&kb.writer, b, o);
     const order = collation.compare(a, b, o);
     try std.testing.expectEqual(order, std.mem.order(u8, ka.written(), kb.written()));
     try std.testing.expectEqual(order.invert(), collation.compare(b, a, o));

@@ -37,7 +37,7 @@ const Context = struct {
             fn run(c: *Context, units: u64) WorkloadError!void {
                 for (0..units) |_| for (c.names[k]) |name| {
                     var w: std.Io.Writer = .fixed(c.out);
-                    try security.skeleton(name, &w, .{ .direction = direction }, c.buffers[0]);
+                    try security.skeleton(&w, name, .{ .direction = direction }, c.buffers[0]);
                     c.total += w.end;
                     std.mem.doNotOptimizeAway(c.total);
                 };

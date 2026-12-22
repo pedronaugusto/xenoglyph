@@ -399,7 +399,7 @@ fn compareAt(comptime level: Level, a: []const u8, b: []const u8, options: Optio
 /// does) as `compare` orders their texts under the same options. Each
 /// level's weights in turn, a separator lower than any weight between
 /// levels; the identical level is the text's NFD in UTF-8.
-pub fn sortKey(text: []const u8, w: *Writer, options: Options) Writer.Error!void {
+pub fn sortKey(w: *Writer, text: []const u8, options: Options) Writer.Error!void {
     const set = levels(options);
     // A level of 16-bit weights ends with two zero bytes, one of 8-bit
     // weights with one; the first has none before it.

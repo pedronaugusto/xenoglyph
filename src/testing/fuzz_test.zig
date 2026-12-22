@@ -567,7 +567,7 @@ test "a name toAscii accepts is ASCII, processes to itself, and shows without a 
 
 fn skeletonOf(gpa: std.mem.Allocator, bytes: []const u8, direction: xenoglyph.security.Direction) ![]const u8 {
     var w: std.Io.Writer.Allocating = .init(gpa);
-    try xenoglyph.security.skeleton(bytes, &w.writer, .{ .direction = direction }, try security_test.buffersFor(gpa, bytes));
+    try xenoglyph.security.skeleton(&w.writer, bytes, .{ .direction = direction }, try security_test.buffersFor(gpa, bytes));
     return w.written();
 }
 

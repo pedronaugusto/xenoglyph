@@ -18,7 +18,7 @@ pub fn buffersFor(gpa: std.mem.Allocator, text: []const u8) !security.Buffers {
 
 fn skeletonIn(gpa: std.mem.Allocator, text: []const u8, direction: security.Direction) ![]const u8 {
     var w: std.Io.Writer.Allocating = .init(gpa);
-    try security.skeleton(text, &w.writer, .{ .direction = direction }, try buffersFor(gpa, text));
+    try security.skeleton(&w.writer, text, .{ .direction = direction }, try buffersFor(gpa, text));
     return w.written();
 }
 

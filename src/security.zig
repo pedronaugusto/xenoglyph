@@ -270,7 +270,7 @@ pub const Buffers = struct {
 /// without default ignorables, each code point replaced by its prototype,
 /// and in NFD again. Two texts are confusable when their skeletons are
 /// equal. Not for display; it changes with the Unicode version.
-pub fn skeleton(text: []const u8, w: *Writer, options: Options, buffers: Buffers) Writer.Error!void {
+pub fn skeleton(w: *Writer, text: []const u8, options: Options, buffers: Buffers) Writer.Error!void {
     var it: Skeleton = .init(text, options, buffers);
     try utf8.encode(w, &it);
 }

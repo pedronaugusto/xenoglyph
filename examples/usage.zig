@@ -199,7 +199,7 @@ fn collating() !void {
     // A sort key: bytes that compare as the texts do, for an index.
     var key: [64]u8 = undefined;
     var w: std.Io.Writer = .fixed(&key);
-    try xenoglyph.collation.sortKey("c\u{f4}te", &w, .{});
+    try xenoglyph.collation.sortKey(&w, "c\u{f4}te", .{});
     std.debug.assert(w.buffered().len > 0);
     // --- README:collation ---
 }
