@@ -87,11 +87,11 @@ fn transform() !void {
     var out: [64]u8 = undefined;
     var w: std.Io.Writer = .fixed(&out);
     // "e" and a combining acute compose to "é"; "ﬁ" stays, as it is canonical.
-    try xenoglyph.normalize.write(.nfc, "cafe\u{301} \u{fb01}", &w);
+    try xenoglyph.normalize.write(&w, .nfc, "cafe\u{301} \u{fb01}");
     std.debug.assert(std.mem.eql(u8, w.buffered(), "caf\u{e9} \u{fb01}"));
     std.debug.assert(xenoglyph.normalize.equal(.nfkc, "\u{fb01}", "fi"));
     w = .fixed(&out);
-    try xenoglyph.case.write(.upper, "stra\u{df}e", &w, .{});
+    try xenoglyph.case.write(&w, .upper, "stra\u{df}e", .{});
     std.debug.assert(std.mem.eql(u8, w.buffered(), "STRASSE"));
     std.debug.assert(xenoglyph.case.equal(.default, "Ma\u{df}e", "MASSE", .{}));
     // Canonical caseless match normalizes too; identifier caseless match
@@ -99,10 +99,10 @@ fn transform() !void {
     std.debug.assert(xenoglyph.case.equal(.canonical, "\u{212b}NGSTR\u{f6}M", "a\u{30a}ngstro\u{308}m", .{}));
     std.debug.assert(xenoglyph.case.equal(.identifier, "\u{2167}_val\u{ad}ue", "viii_VALUE", .{}));
     w = .fixed(&out);
-    try xenoglyph.normalize.write(.nfkc_casefold, "\u{fb01}LE\u{2460}", &w);
+    try xenoglyph.normalize.write(&w, .nfkc_casefold, "\u{fb01}LE\u{2460}");
     std.debug.assert(std.mem.eql(u8, w.buffered(), "file1"));
     w = .fixed(&out);
-    try xenoglyph.case.write(.lower, "D\u{130}YARBAKIR", &w, .{ .language = .turkic });
+    try xenoglyph.case.write(&w, .lower, "D\u{130}YARBAKIR", .{ .language = .turkic });
     std.debug.assert(std.mem.eql(u8, w.buffered(), "diyarbak\u{131}r"));
     // --- README:transform ---
 }

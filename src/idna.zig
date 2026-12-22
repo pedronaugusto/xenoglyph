@@ -198,7 +198,7 @@ const Work = struct {
         // Normalize to NFC, then to code points.
         var normal_bytes: [max_code_points * 4]u8 = undefined;
         var normal: Writer = .fixed(&normal_bytes);
-        normalize.write(.nfc, mapped.buffered(), &normal) catch return error.NameTooLong;
+        normalize.write(&normal, .nfc, mapped.buffered()) catch return error.NameTooLong;
         const text = normal.buffered();
         // Convert each label: one after "xn--" decoded in place of its
         // Punycode. A label that did not decode is kept and not validated.

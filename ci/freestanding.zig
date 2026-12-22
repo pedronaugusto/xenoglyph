@@ -70,9 +70,9 @@ export fn xenoglyphLines(text: [*]const u8, len: usize) usize {
 
 export fn xenoglyphNormalize(text: [*]const u8, len: usize, out: [*]u8, out_len: usize) isize {
     var w: std.Io.Writer = .fixed(out[0..out_len]);
-    xenoglyph.normalize.write(.nfc, text[0..len], &w) catch return -1;
-    xenoglyph.normalize.write(.nfkd, text[0..len], &w) catch return -1;
-    xenoglyph.normalize.write(.nfkc_casefold, text[0..len], &w) catch return -1;
+    xenoglyph.normalize.write(&w, .nfc, text[0..len]) catch return -1;
+    xenoglyph.normalize.write(&w, .nfkd, text[0..len]) catch return -1;
+    xenoglyph.normalize.write(&w, .nfkc_casefold, text[0..len]) catch return -1;
     if (!xenoglyph.normalize.isNormalized(.nfd, text[0..len])) return -2;
     return @intCast(w.buffered().len);
 }
@@ -80,7 +80,7 @@ export fn xenoglyphNormalize(text: [*]const u8, len: usize, out: [*]u8, out_len:
 export fn xenoglyphCase(text: [*]const u8, len: usize, out: [*]u8, out_len: usize) isize {
     var w: std.Io.Writer = .fixed(out[0..out_len]);
     inline for (.{ .lower, .upper, .title, .fold }) |mapping| {
-        xenoglyph.case.write(mapping, text[0..len], &w, .{ .language = .turkic }) catch return -1;
+        xenoglyph.case.write(&w, mapping, text[0..len], .{ .language = .turkic }) catch return -1;
     }
     if (xenoglyph.case.equal(.default, text[0..len], "x", .{})) return -2;
     if (xenoglyph.case.equal(.canonical, text[0..len], "x", .{})) return -3;

@@ -24,7 +24,7 @@ const Context = struct {
         return struct {
             fn run(c: *Context, units: u64) WorkloadError!void {
                 const input = if (kind) |k| c.text(k) else c.decomposed;
-                for (0..units) |_| try xenoglyph.normalize.write(form, input, &c.sink.writer);
+                for (0..units) |_| try xenoglyph.normalize.write(&c.sink.writer, form, input);
             }
         }.run;
     }
@@ -32,7 +32,7 @@ const Context = struct {
     fn mapped(comptime mapping: xenoglyph.case.Mapping, comptime kind: corpus.Kind) fn (*Context, u64) WorkloadError!void {
         return struct {
             fn run(c: *Context, units: u64) WorkloadError!void {
-                for (0..units) |_| try xenoglyph.case.write(mapping, c.text(kind), &c.sink.writer, .{});
+                for (0..units) |_| try xenoglyph.case.write(&c.sink.writer, mapping, c.text(kind), .{});
             }
         }.run;
     }
@@ -77,7 +77,7 @@ pub fn main(init: std.process.Init) !void {
     var c: Context = .{ .texts = undefined, .sink = .init(&discard) };
     for (&c.texts, 0..) |*t, i| t.* = try corpus.build(arena, @fromBackingInt(@intCast(i)));
     var decomposed: std.Io.Writer.Allocating = .init(arena);
-    try xenoglyph.normalize.write(.nfd, c.text(.latin), &decomposed.writer);
+    try xenoglyph.normalize.write(&decomposed.writer, .nfd, c.text(.latin));
     c.decomposed = decomposed.written();
     var buffer: [4096]u8 = undefined;
     var writer = std.Io.File.stdout().writerStreaming(init.io, &buffer);

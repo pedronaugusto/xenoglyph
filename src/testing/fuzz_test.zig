@@ -392,7 +392,7 @@ fn normalForms(_: void, case: *shakedown.Case) anyerror!void {
         try std.testing.expectEqual(null, it.next());
         // `write`, a region between ASCII bytes at a time, gives the same.
         var out: std.Io.Writer.Allocating = .init(case.gpa);
-        try xenoglyph.normalize.write(form, bytes, &out.writer);
+        try xenoglyph.normalize.write(&out.writer, form, bytes);
         var written: utf8.Iterator = .init(out.written());
         for (want) |w| try std.testing.expectEqual(@as(?u21, w), written.next());
         try std.testing.expectEqual(null, written.next());
@@ -421,7 +421,7 @@ fn caseText(case: *shakedown.Case) ![]const u8 {
 
 fn caseOf(comptime mapping: xenoglyph.case.Mapping, gpa: std.mem.Allocator, bytes: []const u8, options: xenoglyph.case.Options) ![]const u8 {
     var out: std.Io.Writer.Allocating = .init(gpa);
-    try xenoglyph.case.write(mapping, bytes, &out.writer, options);
+    try xenoglyph.case.write(&out.writer, mapping, bytes, options);
     // The writer gives what the iterator gives.
     var it: xenoglyph.case.Iterator(mapping) = .init(bytes, options);
     var again: utf8.Iterator = .init(out.written());
@@ -473,14 +473,14 @@ fn caselessText(case: *shakedown.Case) ![]const u8 {
 fn variant(case: *shakedown.Case, a: []const u8, options: xenoglyph.case.Options) ![]const u8 {
     var out: std.Io.Writer.Allocating = .init(case.gpa);
     switch (gen.intRange(case.source, u8, 0, 8)) {
-        0 => try xenoglyph.case.write(.upper, a, &out.writer, options),
-        1 => try xenoglyph.case.write(.lower, a, &out.writer, options),
-        2 => try xenoglyph.case.write(.fold, a, &out.writer, options),
-        3 => try xenoglyph.normalize.write(.nfd, a, &out.writer),
-        4 => try xenoglyph.normalize.write(.nfc, a, &out.writer),
-        5 => try xenoglyph.normalize.write(.nfkd, a, &out.writer),
-        6 => try xenoglyph.normalize.write(.nfkc_casefold, a, &out.writer),
-        7 => try xenoglyph.case.write(.title, a, &out.writer, options),
+        0 => try xenoglyph.case.write(&out.writer, .upper, a, options),
+        1 => try xenoglyph.case.write(&out.writer, .lower, a, options),
+        2 => try xenoglyph.case.write(&out.writer, .fold, a, options),
+        3 => try xenoglyph.normalize.write(&out.writer, .nfd, a),
+        4 => try xenoglyph.normalize.write(&out.writer, .nfc, a),
+        5 => try xenoglyph.normalize.write(&out.writer, .nfkd, a),
+        6 => try xenoglyph.normalize.write(&out.writer, .nfkc_casefold, a),
+        7 => try xenoglyph.case.write(&out.writer, .title, a, options),
         else => return caselessText(case),
     }
     return out.written();

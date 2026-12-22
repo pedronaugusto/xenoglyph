@@ -242,7 +242,7 @@ fn equivalent(_: void, case: *shakedown.Case) anyerror!void {
     const o = optionsOf(case);
     const a = try generated(case);
     var nfc: std.Io.Writer.Allocating = .init(case.gpa);
-    try normalize.write(.nfc, a, &nfc.writer);
+    try normalize.write(&nfc.writer, .nfc, a);
     // Canonically equivalent texts are equal at every strength.
     try std.testing.expectEqual(std.math.Order.eq, collation.compare(a, nfc.written(), o));
 }

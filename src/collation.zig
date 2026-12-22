@@ -424,7 +424,7 @@ pub fn sortKey(text: []const u8, w: *Writer, options: Options) Writer.Error!void
     };
     if (options.strength != .identical) return;
     try w.writeAll(separator);
-    try normalize.write(.nfd, text, w);
+    try normalize.write(w, .nfd, text);
 }
 
 /// The most digits one number holds; a longer run goes on as the next.

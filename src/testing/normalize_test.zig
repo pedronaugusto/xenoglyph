@@ -28,7 +28,7 @@ fn expectForm(comptime form: normalize.Form, input: []const u8, want: []const u8
     }
     var out: [256]u8 = undefined;
     var writer: std.Io.Writer = .fixed(&out);
-    try normalize.write(form, input, &writer);
+    try normalize.write(&writer, form, input);
     try std.testing.expectEqualStrings(want, writer.buffered());
     try std.testing.expectEqual(std.mem.eql(u8, input, want), normalize.isNormalized(form, input));
     if (normalize.quickCheck(form, input) == .yes) try std.testing.expectEqualStrings(want, input);
@@ -233,7 +233,7 @@ fn splitmix(state: *u64) u64 {
 fn hashSimpleCasefold(hash: *std.crypto.hash.sha2.Sha256, text: []const u8) !void {
     var out: [512]u8 = undefined;
     var w: std.Io.Writer = .fixed(&out);
-    try normalize.write(.nfkc_simple_casefold, text, &w);
+    try normalize.write(&w, .nfkc_simple_casefold, text);
     hash.update(w.buffered());
     hash.update("\xff");
 }

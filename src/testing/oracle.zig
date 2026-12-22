@@ -491,6 +491,6 @@ fn folded(gpa: std.mem.Allocator, cps: []const u21, options: xenoglyph.case.Opti
         try text.appendSlice(gpa, buffer[0 .. std.unicode.utf8Encode(cp, &buffer) catch unreachable]); // unreachable: code points of decoded text are scalar values
     }
     var out: std.Io.Writer.Allocating = .init(gpa);
-    try xenoglyph.case.write(.fold, text.items, &out.writer, options);
+    try xenoglyph.case.write(&out.writer, .fold, text.items, options);
     return (try Decoded.init(gpa, out.written())).code_points;
 }

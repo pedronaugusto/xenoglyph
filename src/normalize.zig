@@ -212,16 +212,16 @@ pub fn Iterator(comptime form: Form) type {
 /// crosses: an ASCII character is a starter that composes with nothing
 /// before it. So the text is taken a region at a time, from one such
 /// boundary to the next, and a region the quick check passes is copied.
-pub fn write(comptime form: Form, text: []const u8, w: *std.Io.Writer) std.Io.Writer.Error!void {
+pub fn write(w: *std.Io.Writer, comptime form: Form, text: []const u8) std.Io.Writer.Error!void {
     var at: usize = 0;
     while (at < text.len) {
         // ASCII followed by ASCII is final: copy the run but its last byte,
         // which a mark after it may compose with.
         var end = at;
         while (end < text.len and text[end] < 0x80) end += 1;
-        if (end == text.len) return writeAscii(form, text[at..], w);
+        if (end == text.len) return writeAscii(w, form, text[at..]);
         if (end > at + 1) {
-            try writeAscii(form, text[at .. end - 1], w);
+            try writeAscii(w, form, text[at .. end - 1]);
             at = end - 1;
         }
         // The region up to the next ASCII byte.
@@ -240,7 +240,7 @@ pub fn write(comptime form: Form, text: []const u8, w: *std.Io.Writer) std.Io.Wr
 
 /// ASCII text in `form`: itself, or lowercase for NFKC_Casefold, which
 /// changes no other ASCII character.
-fn writeAscii(comptime form: Form, ascii: []const u8, w: *std.Io.Writer) std.Io.Writer.Error!void {
+fn writeAscii(w: *std.Io.Writer, comptime form: Form, ascii: []const u8) std.Io.Writer.Error!void {
     if (!form.folds()) return w.writeAll(ascii);
     var buffer: [256]u8 = undefined;
     var rest = ascii;

@@ -305,7 +305,7 @@ pub fn Iterator(comptime mapping: Mapping) type {
 }
 
 /// `text` mapped, written as UTF-8.
-pub fn write(comptime mapping: Mapping, text: []const u8, w: *std.Io.Writer, options: Options) std.Io.Writer.Error!void {
+pub fn write(w: *std.Io.Writer, comptime mapping: Mapping, text: []const u8, options: Options) std.Io.Writer.Error!void {
     var it: Iterator(mapping) = .init(text, options);
     try utf8.encode(&it, w);
 }
@@ -509,7 +509,7 @@ pub const Queue = struct {
 fn expectMapped(comptime mapping: Mapping, input: []const u8, want: []const u8, options: Options) !void {
     var out: [64]u8 = undefined;
     var w: std.Io.Writer = .fixed(&out);
-    try write(mapping, input, &w, options);
+    try write(&w, mapping, input, options);
     try std.testing.expectEqualStrings(want, w.buffered());
 }
 
