@@ -360,8 +360,8 @@ fn isNeutral(c: BidiClass) bool {
 /// the classes, which BidiTest.txt reads as one paragraph whatever they hold.
 const Extent = enum { paragraph, whole };
 
-/// The classes no left-to-right paragraph needs resolving for: without one,
-/// every level of a paragraph at level 0 is 0.
+/// The classes a left-to-right paragraph is resolved for: without one, every
+/// level of a paragraph at level 0 is 0.
 const leftward: u32 = blk: {
     var m: u32 = 0;
     for ([_]BidiClass{ .right_to_left, .arabic_letter, .arabic_number, .left_to_right_embedding, .right_to_left_embedding, .left_to_right_override, .right_to_left_override, .left_to_right_isolate, .right_to_left_isolate, .first_strong_isolate, .pop_directional_isolate }) |c| m |= @as(u32, 1) << @backingInt(c);
@@ -371,18 +371,17 @@ const leftward: u32 = blk: {
 /// The rules on one paragraph, in the first `slots.len` positions of
 /// `source` at most: its length and embedding level.
 fn resolveIn(source: anytype, levels: []Level, slots: []Scratch, options: Options, comptime extent: Extent) struct { len: usize, level: Level } {
-    const shape = classify(source, slots, extent);
-    const n = shape.len;
+    if (leftToRight(source, slots.len, options, extent)) |n| {
+        @memset(levels[0..n], 0);
+        return .{ .len = n, .level = 0 };
+    }
+    const n = classify(source, slots, extent);
     const sized = slots[0..n];
     const para: Level = switch (options.direction) {
         .ltr => 0,
         .rtl => 1,
         .auto => if (firstStrong(sized, 0, n)) |d| @backingInt(d) else @intFromBool(options.fallback == .rtl),
     };
-    if (para == 0 and shape.seen & leftward == 0) {
-        @memset(levels[0..n], 0);
-        return .{ .len = n, .level = para };
-    }
     explicit(sized, levels[0..n], para);
     var ctx: Context(@TypeOf(source)) = .{ .source = source, .slots = sized, .levels = levels[0..n], .para = para };
     ctx.sequences();
@@ -404,6 +403,41 @@ fn resolveIn(source: anytype, levels: []Level, slots: []Scratch, options: Option
     return .{ .len = n, .level = para };
 }
 
+/// The length of a paragraph whose every level is 0, or null for one the
+/// rules resolve: one at level 1, or that holds a class in `leftward`. It
+/// reads the classes alone, up to the first of those, and writes no slot.
+fn leftToRight(source: anytype, limit: usize, options: Options, comptime extent: Extent) ?usize {
+    if (options.direction == .rtl) return null;
+    // P2 and P3: with no R, no AL and no isolate, an L before the first
+    // separator is all that can be found.
+    var level_zero = options.direction == .ltr or options.fallback == .ltr;
+    var separated = false;
+    var i: usize = 0;
+    while (i < source.len()) {
+        const c = source.at(i);
+        aegis.assert.invariant(i + c.len <= limit, "the buffers hold a level and a slot for each byte of the paragraph");
+        if (leftward & (@as(u32, 1) << @backingInt(c.class)) != 0) return null;
+        i += c.len;
+        if (c.class == .left_to_right and !separated) level_zero = true;
+        if (c.class == .paragraph_separator) {
+            separated = true;
+            if (extent == .paragraph) {
+                i = separatorEnd(source, i, limit);
+                break;
+            }
+        }
+    }
+    return if (level_zero) i else null;
+}
+
+/// Where the paragraph separator whose first character ends at `end` ends:
+/// a CR LF pair is one.
+fn separatorEnd(source: anytype, end: usize, limit: usize) usize {
+    if (source.byte(end - 1) != '\r' or end == source.len() or source.byte(end) != '\n') return end;
+    aegis.assert.invariant(end < limit, "the buffers hold a level and a slot for each byte of the paragraph");
+    return end + 1;
+}
+
 /// Fills the slots in units: a run of code points of one class is one unit,
 /// its first byte holding the class and the rest marked inside it (removed,
 /// class BN), as is a BN, which X9 removes and nothing reads. Separators
@@ -412,20 +446,18 @@ fn resolveIn(source: anytype, levels: []Level, slots: []Scratch, options: Option
 /// the rules read them one at a time. Each unit links to the next, and
 /// isolate initiators are matched with PDIs (BD9), an open initiator linking
 /// to the one open before it, so the links are the stack. Returns where the
-/// paragraph ends and the classes it holds.
-fn classify(source: anytype, slots: []Scratch, comptime extent: Extent) struct { len: usize, seen: u32 } {
+/// paragraph ends.
+fn classify(source: anytype, slots: []Scratch, comptime extent: Extent) usize {
     const limit = slots.len;
     const inside: Scratch = .{ .class = .boundary_neutral, .removed = true, .kind = .other, .link = Scratch.none };
     var open: u24 = Scratch.none;
     var unit: ?usize = null;
     // The class of the unit later code points of the same class join.
     var joining: ?BidiClass = null;
-    var seen: u32 = 0;
     var i: usize = 0;
     while (i < source.len()) {
         const c = source.at(i);
         aegis.assert.invariant(i + c.len <= limit, "the buffers hold a level and a slot for each byte of the paragraph");
-        seen |= @as(u32, 1) << @backingInt(c.class);
         const alone = switch (c.class) {
             .boundary_neutral => {
                 fill(slots[i..][0..c.len], inside);
@@ -467,12 +499,9 @@ fn classify(source: anytype, slots: []Scratch, comptime extent: Extent) struct {
         }
         i += c.len;
         if (extent == .paragraph and c.class == .paragraph_separator) {
-            // A CR LF pair is one separator.
-            if (source.byte(i - 1) == '\r' and i < source.len() and source.byte(i) == '\n') {
-                aegis.assert.invariant(i < limit, "the buffers hold a level and a slot for each byte of the paragraph");
-                slots[i] = inside;
-                i += 1;
-            }
+            const end = separatorEnd(source, i, limit);
+            if (end > i) slots[i] = inside;
+            i = end;
             break;
         }
     }
@@ -482,7 +511,7 @@ fn classify(source: anytype, slots: []Scratch, comptime extent: Extent) struct {
         open = slots[m].link;
         slots[m].link = Scratch.none;
     }
-    return .{ .len = i, .seen = seen };
+    return i;
 }
 
 /// Sets a code point's slots, at most four: stores, not a call to memset.

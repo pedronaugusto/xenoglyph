@@ -28,7 +28,8 @@ L3 is not applied (optional, and the shaper orders marks).
 - The rules run over units: a run of code points of one class is one unit, its first byte holding the class; ES,
   CS, B, S, paired brackets, isolate controls and X9's removed controls stand alone. Each unit links to the next
   through its slot (initiators to their PDIs, openers to their closers), so isolating run sequences are followed
-  without searching. An all-left-to-right paragraph skips the rules.
+  without searching. An all-left-to-right paragraph skips the rules: a first pass over the classes finds it, and
+  writes no slot.
 - Fixed stacks: 125 levels for X1–X8, 63 brackets for BD16.
 - One engine for text and for a list of classes (`resolveClasses`), so BidiTest.txt and BidiCharacterTest.txt
   both run in full.

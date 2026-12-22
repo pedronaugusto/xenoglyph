@@ -207,6 +207,34 @@ test "the bracket and mirroring tables are BidiBrackets.txt and BidiMirroring.tx
     try std.testing.expectEqual(mirrors, with_mirror);
 }
 
+test "a left-to-right paragraph is resolved with no scratch slot written" {
+    const mark: bidi.Scratch = .{ .class = .other_neutral, .removed = true, .kind = .paired, .link = 7 };
+    const line: [1000]u8 = @splat('a');
+    for ([_][]const u8{ &line, "caf\u{e9} (1 + 2), \u{4e2d}\u{6587}.\r\nnext", "1\u{85}", "" }, [_]usize{ 1000, 24, 3, 0 }) |text, len| {
+        for ([_]bidi.Options{ .{}, .{ .direction = .ltr } }) |options| {
+            var levels: [1000]bidi.Level = @splat(1);
+            var scratch: [1000]bidi.Scratch = @splat(mark);
+            const p: bidi.Paragraph = .resolve(text, .fromRaw(0), options, .{ .levels = &levels, .scratch = &scratch });
+            try std.testing.expectEqual(len, p.span.end.raw());
+            try std.testing.expectEqual(@as(bidi.Level, 0), p.level);
+            for (p.levels) |level| try std.testing.expectEqual(@as(bidi.Level, 0), level);
+            for (scratch) |slot| try std.testing.expectEqual(@as(u32, @bitCast(mark)), @as(u32, @bitCast(slot)));
+        }
+    }
+}
+
+test "a paragraph takes the fallback direction unless a strong character comes before its separator" {
+    var levels: [8]bidi.Level = undefined;
+    var scratch: [8]bidi.Scratch = undefined;
+    const buffers: bidi.Buffers = .{ .levels = &levels, .scratch = &scratch };
+    const rtl: bidi.Options = .{ .fallback = .rtl };
+    try std.testing.expectEqual(@as(bidi.Level, 1), bidi.Paragraph.resolve("1 + 2", .fromRaw(0), rtl, buffers).level);
+    try std.testing.expectEqual(@as(bidi.Level, 0), bidi.Paragraph.resolve("1 + 2", .fromRaw(0), .{}, buffers).level);
+    try std.testing.expectEqual(@as(bidi.Level, 0), bidi.Paragraph.resolve("1 + a", .fromRaw(0), rtl, buffers).level);
+    try std.testing.expectEqual(@as(bidi.Level, 1), bidi.resolveClasses(&.{ .paragraph_separator, .left_to_right }, rtl, buffers));
+    try std.testing.expectEqual(@as(bidi.Level, 0), bidi.resolveClasses(&.{ .left_to_right, .paragraph_separator }, rtl, buffers));
+}
+
 fn paragraphsOf(_: void, c: *shake.Case) !void {
     const pieces = [_][]const u8{ "a", " ", "\u{5d0}", "\u{627}", "1", "\u{661}", "(", ")", "[", "]", "\u{2067}", "\u{2066}", "\u{2068}", "\u{2069}", "\u{202b}", "\u{202a}", "\u{202e}", "\u{202d}", "\u{202c}", "\u{300}", "\n", "\r\n", "\t", "+", "$", ",", "\u{200d}", "\xff", "\xe2\x81", "\u{2329}", "\u{3009}" };
     var text: std.ArrayList(u8) = .empty;
