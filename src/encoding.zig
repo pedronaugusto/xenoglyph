@@ -504,7 +504,8 @@ pub const Decoder = struct {
         decoding: while (i < input.len) {
             const b = input[i];
             const rest = input[i..];
-            if (comptime asciiCompatible(e)) if (b < 0x80) {
+            // UTF-8's ASCII is part of the well-formed run copied below.
+            if (comptime asciiCompatible(e) and e != .utf_8) if (b < 0x80) {
                 // Sixteen bytes stored whatever they are, and kept as far as
                 // they are ASCII.
                 if (rest.len >= 16) {

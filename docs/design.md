@@ -44,7 +44,8 @@ lists the standard's labels, so a consumer keeps no second table.
 
 - A decoder puts bytes back through the standard's "prepend" (a stack of 8), so the code follows the standard's
   steps. Without pending state it reads each whole sequence at once and falls back to the steps only at an error, a
-  split sequence or an escape; ASCII runs go sixteen bytes at a time.
+  split sequence or an escape; ASCII runs go sixteen bytes at a time. Well-formed UTF-8, ASCII included, is checked
+  and handed to the writer a whole run at a time.
 - Tables: decode arrays by pointer; encode tries from code point to pointer (one jis0208 trie serves EUC-JP,
   ISO-2022-JP and Shift_JIS); Big5 decodes from u16 and a plane-2 bit. Each encoding links only its own tables.
 - CP437 (zip names) has no label in the standard: `.cp437` by value, all 256 bytes both ways.

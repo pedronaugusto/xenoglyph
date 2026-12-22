@@ -356,6 +356,20 @@ fn halfwidthKatakana(text: []const u8) bool {
     return false;
 }
 
+test "well-formed UTF-8 decodes to a writer in one piece, ASCII as any other text" {
+    const ascii: [64 * 1024]u8 = @splat('a');
+    var accented = ascii;
+    accented[0..2].* = "\u{e9}".*;
+    accented[accented.len - 2 ..][0..2].* = "\u{e9}".*;
+    for ([_][]const u8{ &ascii, &accented }) |text| {
+        var counting: shake.CountingWriter = .init(&.{}, .{ .keep = std.testing.allocator });
+        defer counting.deinit();
+        _ = try encoding.decode(.utf_8, text, &counting.writer, .{ .bom = .none });
+        try std.testing.expectEqualStrings(text, counting.written());
+        try std.testing.expectEqual(@as(u64, 1), counting.drains);
+    }
+}
+
 test "ISO-2022-JP reads half-width katakana and writes it full-width, as the standard's encoder does" {
     const gpa = std.testing.allocator;
     // The nightly's case (seed 1314924917): U+FF9C, encoded, reads back U+30EF.

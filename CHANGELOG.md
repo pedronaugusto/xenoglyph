@@ -40,6 +40,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - `collation.compare` answers for equal texts from their bytes, and reads two texts that begin alike from the last ASCII letter they share that begins no contraction, at every level. The order is the same.
+- `encoding.decode` and `encoding.Decoder` hand ASCII in UTF-8 input to the writer in whole runs, as they do the rest of well-formed UTF-8: 64 KiB into a writer with no buffer is one write.
 
 ## [0.6.3] - 2026-12-20
 
