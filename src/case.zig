@@ -307,7 +307,7 @@ pub fn Iterator(comptime mapping: Mapping) type {
 /// `text` mapped, written as UTF-8.
 pub fn write(w: *std.Io.Writer, comptime mapping: Mapping, text: []const u8, options: Options) std.Io.Writer.Error!void {
     var it: Iterator(mapping) = .init(text, options);
-    try utf8.encode(&it, w);
+    try utf8.encode(w, &it);
 }
 
 /// The caseless matches of the Unicode Standard, chapter 3.13. Each is

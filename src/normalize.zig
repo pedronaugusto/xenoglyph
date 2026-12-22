@@ -232,7 +232,7 @@ pub fn write(w: *std.Io.Writer, comptime form: Form, text: []const u8) std.Io.Wr
             try w.writeAll(region);
         } else {
             var it: Iterator(form) = .init(region);
-            try utf8.encode(&it, w);
+            try utf8.encode(w, &it);
         }
         at = end;
     }

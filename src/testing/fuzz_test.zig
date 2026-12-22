@@ -513,7 +513,7 @@ fn punycodeRoundTrip(_: void, case: *shakedown.Case) anyerror!void {
     }
     var encoded: [1024]u8 = undefined;
     var w: std.Io.Writer = .fixed(&encoded);
-    try xenoglyph.punycode.encode(code_points[0..n], &w);
+    try xenoglyph.punycode.encode(&w, code_points[0..n]);
     for (w.buffered()) |c| try std.testing.expect(c < 0x80);
     var decoded: [64]u21 = undefined;
     try std.testing.expectEqualSlices(u21, code_points[0..n], try xenoglyph.punycode.decode(w.buffered(), &decoded));
@@ -543,7 +543,7 @@ fn domainNames(_: void, case: *shakedown.Case) anyerror!void {
     for ([_]idna.Options{ .{}, idna.Options.url }) |options| {
         var out: [8192]u8 = undefined;
         var w: std.Io.Writer = .fixed(&out);
-        const failures = try idna.toAscii(name.items, &w, options);
+        const failures = try idna.toAscii(&w, name.items, options);
         if (failures.any()) {
             try std.testing.expectEqual(@as(usize, 0), w.end);
             continue;
@@ -554,10 +554,10 @@ fn domainNames(_: void, case: *shakedown.Case) anyerror!void {
         // and shows without a failure.
         var again: [8192]u8 = undefined;
         var w2: std.Io.Writer = .fixed(&again);
-        try std.testing.expect(!(try idna.toAscii(ascii, &w2, options)).any());
+        try std.testing.expect(!(try idna.toAscii(&w2, ascii, options)).any());
         try std.testing.expectEqualStrings(ascii, w2.buffered());
         w2 = .fixed(&again);
-        try std.testing.expect(!(try idna.toUnicode(ascii, &w2, options)).any());
+        try std.testing.expect(!(try idna.toUnicode(&w2, ascii, options)).any());
     }
 }
 

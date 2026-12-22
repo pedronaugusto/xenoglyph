@@ -211,7 +211,7 @@ pub fn printableAscii(bytes: []const u8) bool {
 
 /// Writes the code points an iterator gives (anything with `next() ?u21`)
 /// as UTF-8, a buffer at a time.
-pub fn encode(it: anytype, w: *std.Io.Writer) std.Io.Writer.Error!void {
+pub fn encode(w: *std.Io.Writer, it: anytype) std.Io.Writer.Error!void {
     var buffer: aegis.bounded.Array(u8, 256) = .init;
     while (it.next()) |cp| {
         var bytes: [4]u8 = undefined;

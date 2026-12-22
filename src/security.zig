@@ -272,7 +272,7 @@ pub const Buffers = struct {
 /// equal. Not for display; it changes with the Unicode version.
 pub fn skeleton(text: []const u8, w: *Writer, options: Options, buffers: Buffers) Writer.Error!void {
     var it: Skeleton = .init(text, options, buffers);
-    try utf8.encode(&it, w);
+    try utf8.encode(w, &it);
 }
 
 /// The code points of a text's skeleton, in order, read as they are needed:

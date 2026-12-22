@@ -87,12 +87,12 @@ test "IdnaTestV2.txt: toUnicode and toAsciiN on every line" {
 
         var out: [4096]u8 = undefined;
         var w: std.Io.Writer = .fixed(&out);
-        const u = try idna.toUnicode(source, &w, .{});
+        const u = try idna.toUnicode(&w, source, .{});
         var wrong = u.any() != unicode_fails or !sameName(w.buffered(), want_unicode);
         if (wrong) std.debug.print("line {d}: toUnicode gave {s} {any}, the file {s} {s}\n", .{ number, w.buffered(), u, want_unicode, columns[2] });
 
         w = .fixed(&out);
-        const a = try idna.toAscii(source, &w, .{});
+        const a = try idna.toAscii(&w, source, .{});
         const ascii_wrong = a.any() != ascii_fails or (!ascii_fails and !sameName(w.buffered(), want_ascii));
         if (ascii_wrong) std.debug.print("line {d}: toAscii gave {s} {any}, the file {s} {s}\n", .{ number, w.buffered(), a, want_ascii, ascii_status });
         wrong = wrong or ascii_wrong;

@@ -75,7 +75,7 @@ pub const EncodeError = Writer.Error || error{
 };
 
 /// Writes the Punycode of `input` (without "xn--"), lower case.
-pub fn encode(input: []const u21, w: *Writer) EncodeError!void {
+pub fn encode(w: *Writer, input: []const u21) EncodeError!void {
     var basic: u32 = 0;
     for (input) |cp| if (cp < 0x80) {
         try w.writeByte(@intCast(cp));
@@ -148,7 +148,7 @@ const testing = std.testing;
 fn roundTrip(text: []const u21, encoded: []const u8) !void {
     var buf: [256]u8 = undefined;
     var w: Writer = .fixed(&buf);
-    try encode(text, &w);
+    try encode(&w, text);
     try testing.expectEqualStrings(encoded, w.buffered());
     var out: [128]u21 = undefined;
     try testing.expectEqualSlices(u21, text, try decode(encoded, &out));

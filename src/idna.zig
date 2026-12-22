@@ -101,7 +101,7 @@ pub const Error = Writer.Error || error{
 
 /// UTS #46 ToASCII: the name as DNS looks it up, written to `w` when
 /// nothing failed; what failed otherwise, and nothing written.
-pub fn toAscii(name: []const u8, w: *Writer, options: Options) Error!Failures {
+pub fn toAscii(w: *Writer, name: []const u8, options: Options) Error!Failures {
     var work: Work = .{};
     var failures = try work.process(name, options);
     var buffer: [max_code_points * 4]u8 = undefined;
@@ -116,7 +116,7 @@ pub fn toAscii(name: []const u8, w: *Writer, options: Options) Error!Failures {
             for (label.code_points) |cp| out.writeByte(@intCast(cp)) catch return error.NameTooLong;
         } else {
             out.writeAll("xn--") catch return error.NameTooLong;
-            punycode.encode(label.code_points, &out) catch |err| switch (err) {
+            punycode.encode(&out, label.code_points) catch |err| switch (err) {
                 error.WriteFailed => return error.NameTooLong,
                 error.Overflow => failures.punycode = true,
             };
@@ -134,7 +134,7 @@ pub fn toAscii(name: []const u8, w: *Writer, options: Options) Error!Failures {
 
 /// UTS #46 ToUnicode: the name to show, always written to `w`, and what
 /// failed. A label after `xn--` that did not decode is written as it came.
-pub fn toUnicode(name: []const u8, w: *Writer, options: Options) Error!Failures {
+pub fn toUnicode(w: *Writer, name: []const u8, options: Options) Error!Failures {
     var work: Work = .{};
     var opts = options;
     opts.verify_dns_length = false;
@@ -538,7 +538,7 @@ fn isAceLabel(label: []const u8) bool {
 fn encodesTo(decoded: []const u21, ace: []const u8) bool {
     var buf: [256]u8 = undefined;
     var w: Writer = .fixed(&buf);
-    punycode.encode(decoded, &w) catch return false;
+    punycode.encode(&w, decoded) catch return false;
     return std.ascii.eqlIgnoreCase(w.buffered(), ace);
 }
 
@@ -548,7 +548,7 @@ fn aceLength(label: []const u21) ?usize {
     if (ascii(label)) return label.len;
     var buf: [max_code_points * 2]u8 = undefined;
     var w: Writer = .fixed(&buf);
-    punycode.encode(label, &w) catch return null;
+    punycode.encode(&w, label) catch return null;
     return 4 + w.buffered().len;
 }
 
@@ -609,7 +609,7 @@ const testing = std.testing;
 fn expectAscii(name: []const u8, want: []const u8) !void {
     var buf: [512]u8 = undefined;
     var w: Writer = .fixed(&buf);
-    const f = try toAscii(name, &w, .{});
+    const f = try toAscii(&w, name, .{});
     try testing.expect(!f.any());
     try testing.expectEqualStrings(want, w.buffered());
 }
@@ -624,19 +624,19 @@ test "a name is mapped, normalized and written in ASCII" {
 test "toUnicode decodes Punycode and says what failed" {
     var buf: [512]u8 = undefined;
     var w: Writer = .fixed(&buf);
-    try testing.expect(!(try toUnicode("xn--bcher-kva.de", &w, .{})).any());
+    try testing.expect(!(try toUnicode(&w, "xn--bcher-kva.de", .{})).any());
     try testing.expectEqualStrings("bücher.de", w.buffered());
     w = .fixed(&buf);
-    const f = try toUnicode("xn--a-.-b.c", &w, .{});
+    const f = try toUnicode(&w, "xn--a-.-b.c", .{});
     try testing.expect(f.punycode and f.hyphens);
 }
 
 test "toAscii writes nothing when a check fails" {
     var buf: [512]u8 = undefined;
     var w: Writer = .fixed(&buf);
-    const f = try toAscii("a\u{200d}b.com", &w, .{});
+    const f = try toAscii(&w, "a\u{200d}b.com", .{});
     try testing.expect(f.joiners);
     try testing.expectEqual(@as(usize, 0), w.end);
-    try testing.expect((try toAscii("example.com.", &w, .{})).dns_length);
-    try testing.expect(!(try toAscii("example.com.", &w, .url)).any());
+    try testing.expect((try toAscii(&w, "example.com.", .{})).dns_length);
+    try testing.expect(!(try toAscii(&w, "example.com.", .url)).any());
 }

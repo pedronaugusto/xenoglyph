@@ -193,7 +193,7 @@ test "fuzz: check2008 refuses or accepts any bytes, and an accepted name's A-lab
                     continue;
                 }
                 try w.writeAll("xn--");
-                try idna.punycode.encode(cps[0..n], &w);
+                try idna.punycode.encode(&w, cps[0..n]);
             }
             const again = try idna.check2008(w.buffered());
             testing.expect(!again.any()) catch |err| {
