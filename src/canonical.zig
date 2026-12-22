@@ -164,7 +164,7 @@ pub fn Canonical(comptime Source: type, comptime composes: bool) type {
             while (true) {
                 const cp = it.source.next() orelse break;
                 if (combiningClass(cp) == 0) {
-                    it.finish();
+                    it.finish(s != null);
                     if (composes and it.len == 1 and s != null) {
                         if (compose(it.buffer[0], cp)) |composite| {
                             it.buffer[0] = composite;
@@ -180,13 +180,17 @@ pub fn Canonical(comptime Source: type, comptime composes: bool) type {
                 it.buffer[it.len] = cp;
                 it.len += 1;
             }
-            it.finish();
+            it.finish(s != null);
         }
 
         /// Puts the buffered run in canonical order and composes it.
-        fn finish(it: *Self) void {
+        /// `started` when it begins with a starter, or what one composed to,
+        /// which is a starter too.
+        fn finish(it: *Self, started: bool) void {
+            // One code point is in order and composed.
+            if (it.len < 2) return;
             const run = it.buffer[0..it.len];
-            const marks_from: usize = if (combiningClass(run[0]) == 0) 1 else 0;
+            const marks_from: usize = @intFromBool(started);
             // A stable insertion sort by combining class.
             var i: usize = marks_from + 1;
             while (i < run.len) : (i += 1) {

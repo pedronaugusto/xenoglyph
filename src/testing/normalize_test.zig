@@ -244,6 +244,23 @@ test "a text equals itself in every form with no code point read" {
     }
 }
 
+test "a starter's combining class is read once" {
+    const text: [1000]u8 = @splat('a');
+    var classes: Count = .{ .point = "combining_class" };
+    inline for (comptime std.enums.values(normalize.Form)) |form| {
+        var it: normalize.Iterator(form) = .init(&text);
+        var given: usize = 0;
+        try classes.start();
+        while (it.next() != null) given += 1;
+        try std.testing.expectEqual(text.len, classes.stop());
+        try std.testing.expectEqual(text.len, given);
+    }
+}
+
+test "every primary composite is a starter" {
+    for (@import("../data.zig").normalization.pair_composites) |cp| try std.testing.expectEqual(@as(u8, 0), normalize.combiningClass(cp));
+}
+
 fn splitmix(state: *u64) u64 {
     state.* +%= 0x9e3779b97f4a7c15;
     var z = state.*;
