@@ -43,8 +43,9 @@ pub const Options = struct {
     /// VerifyDnsLength, for `toAscii`: the name 1 to 253 bytes, each label 1
     /// to 63, and no empty root label (no trailing dot).
     verify_dns_length: bool = true,
-    /// IgnoreInvalidPunycode: a label after `xn--` that does not decode is
-    /// kept as it is, no failure.
+    /// IgnoreInvalidPunycode: an ASCII label after `xn--` that does not
+    /// decode is kept as it is and not validated, no failure.
+    /// `verify_dns_length` still holds for it.
     ignore_invalid_punycode: bool = false,
 
     /// The URL Standard's "domain to ASCII" (with beStrict false): no STD3
@@ -75,8 +76,8 @@ pub const Failures = packed struct(u16) {
     leading_mark: bool = false,
     /// A label from Punycode that is not in NFC, or holds a full stop.
     not_normalized: bool = false,
-    /// A label after `xn--` that is not ASCII, does not decode, or decodes
-    /// to nothing or to ASCII alone.
+    /// A label after `xn--` that is not ASCII, does not decode (without
+    /// IgnoreInvalidPunycode), or decodes to nothing or to ASCII alone.
     punycode: bool = false,
     /// CheckBidi: a label breaks the Bidi rule.
     bidi: bool = false,
@@ -230,10 +231,8 @@ const Work = struct {
                 break :blk true;
             };
             if (!ok) {
-                if (!options.ignore_invalid_punycode or !asciiBytes(label)) {
-                    failures.punycode = true;
-                    skipped = true;
-                }
+                skipped = true;
+                if (!options.ignore_invalid_punycode or !asciiBytes(label)) failures.punycode = true;
                 try work.pushUtf8(label);
                 continue;
             }
@@ -628,6 +627,31 @@ test "toUnicode decodes Punycode and says what failed" {
     w = .fixed(&buf);
     const f = try toUnicode(&w, "xn--a-.-b.c", .{});
     try testing.expect(f.punycode and f.hyphens);
+}
+
+test "ignore_invalid_punycode keeps a label that does not decode as it is, no failure" {
+    const kept = [_]Options{
+        .{ .ignore_invalid_punycode = true },
+        .{ .ignore_invalid_punycode = true, .check_hyphens = false },
+    };
+    for (kept) |options| {
+        var buf: [512]u8 = undefined;
+        var w: Writer = .fixed(&buf);
+        try testing.expect(!(try toAscii(&w, "XN--99999999.com", options)).any());
+        try testing.expectEqualStrings("xn--99999999.com", w.buffered());
+        w = .fixed(&buf);
+        try testing.expect(!(try toUnicode(&w, "xn--99999999.com", options)).any());
+        try testing.expectEqualStrings("xn--99999999.com", w.buffered());
+        // A label that decodes is validated (this one to U+0080), as is
+        // every other, and one that is not ASCII fails.
+        try testing.expect((try toAscii(&w, "xn--a.com", options)).disallowed);
+        try testing.expect((try toAscii(&w, "xn--99999999.-a", .{ .ignore_invalid_punycode = true })).hyphens);
+        try testing.expect((try toAscii(&w, "xn--\u{fc}.com", options)).punycode);
+        try testing.expect((try toAscii(&w, "xn--999999999999999999999999999999999999999999999999999999999999", options)).dns_length);
+    }
+    var buf: [512]u8 = undefined;
+    var w: Writer = .fixed(&buf);
+    try testing.expect((try toAscii(&w, "xn--99999999.com", .{})).punycode);
 }
 
 test "toAscii writes nothing when a check fails" {
