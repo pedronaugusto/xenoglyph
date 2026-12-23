@@ -30,6 +30,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   fixed writer takes any output that fits the room left in it.
 - `idna.Options.ignore_invalid_punycode` keeps an ASCII label after `xn--` that does not decode as it is, with no
   failure, whatever `check_hyphens` is. Of the checks only `std3_rules` and `verify_dns_length` hold for it.
+- `encoding.Encoder.consumed` at an unmappable code point in `.fatal` mode is the bytes before it, also where the code
+  point was split between pieces.
 
 ## [0.6.3] - 2026-12-20
 

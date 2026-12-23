@@ -142,6 +142,45 @@ test "BOM sniffing, error modes and the replacement encoding" {
     try std.testing.expectEqualStrings("\x1b$BF|\x1b(B&#128512;", out.written());
 }
 
+/// Encodes `stream` a piece at a time, the last its end.
+fn encodePieces(e: *encoding.Encoder, w: *std.Io.Writer, stream: []const []const u8) encoding.EncodeError!void {
+    for (stream, 1..) |piece, k| try e.encode(w, piece, k == stream.len);
+}
+
+test "a fatal encoder has read what comes before the code point it stops at, however the input is split" {
+    var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer out.deinit();
+    const cases = [_]struct { Encoding, []const u8, u21 }{
+        .{ .windows_1252, "a\u{65e5}b", 0x65e5 },
+        .{ .windows_1252, "a\u{1f600}b", 0x1f600 },
+        .{ .iso_2022_jp, "a\u{1f600}b", 0x1f600 },
+    };
+    for (cases) |c| {
+        const text = c[1];
+        for (0..text.len + 1) |at| {
+            out.clearRetainingCapacity();
+            var e: encoding.Encoder = .init(c[0], .{ .mode = .fatal });
+            try std.testing.expectError(error.Unmappable, encodePieces(&e, &out.writer, &.{ text[0..at], text[at..] }));
+            try std.testing.expectEqual(c[2], e.unmappable);
+            try std.testing.expectEqual(@as(u64, 1), e.consumed);
+            try std.testing.expectEqualStrings("a", out.written());
+        }
+        // A byte at a time.
+        var bytes: [8][]const u8 = undefined;
+        for (bytes[0..text.len], 0..) |*piece, k| piece.* = text[k..][0..1];
+        var e: encoding.Encoder = .init(c[0], .{ .mode = .fatal });
+        try std.testing.expectError(error.Unmappable, encodePieces(&e, &out.writer, bytes[0..text.len]));
+        try std.testing.expectEqual(@as(u64, 1), e.consumed);
+    }
+    // One that encodes, split anywhere, is read whole.
+    const text = "a\u{65e5}b";
+    for (0..text.len + 1) |at| {
+        var e: encoding.Encoder = .init(.shift_jis, .{ .mode = .fatal });
+        try encodePieces(&e, &out.writer, &.{ text[0..at], text[at..] });
+        try std.testing.expectEqual(@as(u64, text.len), e.consumed);
+    }
+}
+
 const every = std.enums.values(Encoding);
 
 /// A writer with a buffer of a fixed size that drains into another, as a

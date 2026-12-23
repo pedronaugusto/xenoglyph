@@ -1146,7 +1146,7 @@ pub const Encoder = struct {
     /// The code point `encode` stopped at in `.fatal` mode.
     unmappable: u21 = 0,
     /// Input bytes read; at an unmappable code point in `.fatal` mode, those
-    /// before it.
+    /// before it, wherever the pieces split it.
     consumed: u64 = 0,
     /// The start of a code point the last piece ended in.
     held: Held = .init,
@@ -1192,12 +1192,14 @@ pub const Encoder = struct {
                 return;
             }
             e.held = .init;
+            // Counted again with the rest of the code point, once it is encoded.
+            e.consumed -= kept;
             const got = utf8.decode(joined.constItems());
             if (enc == .utf_8) {
                 try out.bytes(if (got.code_point == utf8.replacement) "\xef\xbf\xbd" else joined.constItems()[0..got.len]);
             } else try e.codePoint(enc, got.code_point, out);
             i = got.len - kept;
-            e.consumed += i;
+            e.consumed += got.len;
         }
         while (i < input.len) {
             const before = i;
