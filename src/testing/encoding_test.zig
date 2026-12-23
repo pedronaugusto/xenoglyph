@@ -144,6 +144,94 @@ test "BOM sniffing, error modes and the replacement encoding" {
 
 const every = std.enums.values(Encoding);
 
+/// A writer with a buffer of a fixed size that drains into another, as a
+/// file's does, with std's default rebase.
+const Draining = struct {
+    writer: std.Io.Writer,
+    to: *std.Io.Writer,
+
+    fn init(to: *std.Io.Writer, buffer: []u8) Draining {
+        return .{ .writer = .{ .vtable = &.{ .drain = drain }, .buffer = buffer }, .to = to };
+    }
+
+    fn drain(w: *std.Io.Writer, data: []const []const u8, splat: usize) std.Io.Writer.Error!usize {
+        const d: *Draining = @fieldParentPtr("writer", w);
+        try d.to.writeAll(w.buffered());
+        w.end = 0;
+        for (data[0 .. data.len - 1]) |bytes| try d.to.writeAll(bytes);
+        for (0..splat) |_| try d.to.writeAll(data[data.len - 1]);
+        return std.Io.Writer.countSplat(data, splat);
+    }
+};
+
+/// Texts whose UTF-8 runs are shorter and longer than the buffers they are
+/// written through, ASCII and not.
+fn writerTexts(arena: std.mem.Allocator) ![]const []const u8 {
+    const parts = [_]struct { []const u8, usize }{
+        .{ "a", 32 }, .{ "a", 64 }, .{ "a", 600 }, .{ "\u{434}", 32 }, .{ "\u{434}", 300 }, .{ "caf\u{e9} \u{65e5}\u{672c} ", 40 },
+    };
+    const texts = try arena.alloc([]const u8, parts.len);
+    for (parts, texts) |part, *text| {
+        var out: std.ArrayList(u8) = .empty;
+        for (0..part[1]) |_| try out.appendSlice(arena, part[0]);
+        text.* = out.items;
+    }
+    return texts;
+}
+
+test "a writer that drains gives the same output whatever the size of its buffer" {
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var buffer: [1024]u8 = undefined;
+    for (every) |e| for (try writerTexts(arena)) |text| {
+        const encoded = try encodeAll(arena, e, text, .{});
+        const decoded = try decodeAll(arena, e, encoded, .{});
+        if (e == .utf_8) try std.testing.expectEqualStrings(text, decoded);
+        for ([_]usize{ 0, 1, 63, 64, 65, 128, 512, 1023, 1024 }) |size| {
+            var out: std.Io.Writer.Allocating = .init(arena);
+            var d: Draining = .init(&out.writer, buffer[0..size]);
+            try encoding.encode(&d.writer, e, text, .{});
+            try d.writer.flush();
+            try expectSame(encoded, out.written(), encoding.name(e));
+            out.clearRetainingCapacity();
+            _ = try encoding.decode(&d.writer, e, encoded, .{});
+            try d.writer.flush();
+            try expectSame(decoded, out.written(), encoding.name(e));
+        }
+    };
+}
+
+test "a fixed writer takes any output that fits the room left in it, and no more" {
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    for (every) |e| for (try writerTexts(arena)) |text| {
+        const encoded = try encodeAll(arena, e, text, .{});
+        const decoded = try decodeAll(arena, e, encoded, .{});
+        // Behind other output, and with room to spare.
+        for ([_]usize{ 0, 40 }) |before| for ([_]usize{ 0, 1, 48, 100 }) |spare| {
+            var w: std.Io.Writer = .fixed(try arena.alloc(u8, before + encoded.len + spare));
+            try w.splatByteAll('#', before);
+            try encoding.encode(&w, e, text, .{});
+            try expectSame(encoded, w.buffered()[before..], encoding.name(e));
+            w = .fixed(try arena.alloc(u8, before + decoded.len + spare));
+            try w.splatByteAll('#', before);
+            _ = try encoding.decode(&w, e, encoded, .{});
+            try expectSame(decoded, w.buffered()[before..], encoding.name(e));
+        };
+        var short: std.Io.Writer = .fixed(try arena.alloc(u8, decoded.len - 1));
+        try std.testing.expectError(error.WriteFailed, encoding.decode(&short, e, encoded, .{}));
+        try expectSame(decoded[0 .. decoded.len - 1], short.buffered(), encoding.name(e));
+    };
+    // A decoder's pieces, one after another into one buffer.
+    var buffer: [70]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buffer);
+    var d: encoding.Decoder = .init(.windows_1252, .{});
+    for (0..70) |k| try d.decode(&w, "a", k == 69);
+    try std.testing.expectEqual(@as(usize, 70), w.buffered().len);
+}
+
 fn pieces(_: void, c: *shake.Case) !void {
     const e = shake.gen.oneOf(c.source, Encoding, every);
     // Bytes the decoders treat specially, and arbitrary ones.
@@ -155,8 +243,8 @@ fn pieces(_: void, c: *shake.Case) !void {
     const bom = shake.gen.oneOf(c.source, @FieldType(encoding.DecodeOptions, "bom"), &.{ .sniff, .utf_8, .none });
     const whole = try decodeAll(c.gpa, e, bytes, .{ .bom = bom });
     // The same input in random pieces decodes the same, written into the
-    // writer's own buffer (64 bytes, grown as it fills) where `whole` went
-    // through the decoder's.
+    // writer's own buffer (64 bytes, grown as it fills) where `whole` starts
+    // in the decoder's.
     var d: encoding.Decoder = .init(e, .{ .bom = bom });
     var out: std.Io.Writer.Allocating = try .initCapacity(c.gpa, 64);
     var at: usize = 0;

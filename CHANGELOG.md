@@ -23,6 +23,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   - `security.skeleton(w, text, options, buffers)` for `security.skeleton(text, w, options, buffers)`;
   - `collation.sortKey(w, text, options)` for `collation.sortKey(text, w, options)`.
 
+### Fixed
+
+- `encoding.decode`, `encoding.encode`, `Decoder.decode` and `Encoder.encode` write to a writer with a buffer of any
+  size. A run of UTF-8 longer than the buffer of a writer that drains (a file's, a socket's) is written whole, and a
+  fixed writer takes any output that fits the room left in it.
+
 ## [0.6.3] - 2026-12-20
 
 ### Changed

@@ -422,13 +422,13 @@ how many bytes it read; BOM handling is the standard's three ways (sniff, UTF-8
 only, none), and `decode` returns the encoding a BOM chose. An encoder in
 `.html` mode writes a code point its encoding lacks as `&#N;`, as a form
 submission does, and in `.fatal` mode stops at it and names it. Output goes to
-a `std.Io.Writer` the caller gives; nothing is allocated. ASCII runs are
-copied sixteen bytes at a time, and while a decoder holds nothing the
-sequences that decode whole are read at once (a single-byte encoding's bytes
-through one compile-time table of their UTF-8), the standard's steps taking
-over at an error, a split sequence or an escape. Single-byte encoders are
-built at compile time from their decoding tables, for the encodings a program
-uses.
+a `std.Io.Writer` the caller gives, its buffer of any size; nothing is
+allocated. ASCII runs are copied sixteen bytes at a time, and while a decoder
+holds nothing the sequences that decode whole are read at once (a single-byte
+encoding's bytes through one compile-time table of their UTF-8), the standard's
+steps taking over at an error, a split sequence or an escape. Single-byte
+encoders are built at compile time from their decoding tables, for the
+encodings a program uses.
 
 The tables are the standard's index files, generated as the Unicode ones are:
 each multi-byte index is an array by pointer for decoding and a trie from code

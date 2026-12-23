@@ -124,52 +124,60 @@ pub fn encode(w: *Writer, encoding: Encoding, text: []const u8, options: EncodeO
 // ---------------------------------------------------------------------------
 // Output
 
-/// UTF-8 or bytes written straight into the writer's buffer, or through a
-/// small one of its own where the writer has too little, so a code point is
-/// not a call on the writer. What it wrote is the writer's at `flush`.
+/// UTF-8 or bytes written straight into the room left in the writer's
+/// buffer, or through a small one of its own where the writer has too little,
+/// so a code point is not a call on the writer. The writer needs no buffer of
+/// any size: one that cannot make room fails only when the output itself does
+/// not fit. What it wrote is the writer's at `flush`.
 const Out = struct {
     w: *Writer,
     own: [256]u8 = undefined,
     /// Where the next bytes go: the writer's unused buffer, or `own`.
     dest: []u8 = &.{},
     len: usize = 0,
-    /// Chosen once: a writer's buffer can grow as it is written to.
-    direct: bool,
+    /// Whether `dest` is the writer's: chosen again at each `refill`, as the
+    /// room left changes with every write.
+    direct: bool = false,
 
-    /// A writer with a buffer this large is written into directly.
+    /// Room this large left in a writer is written into directly.
     const direct_min = 64;
 
     /// `dest` starts empty: the first `room` points it, once `own` is where
     /// it stays.
     fn init(w: *Writer) Out {
-        return .{ .w = w, .direct = w.buffer.len >= direct_min };
+        return .{ .w = w };
     }
 
     inline fn room(o: *Out, n: usize) Writer.Error!void {
         if (o.len + n > o.dest.len) try o.refill(n);
     }
 
-    /// Hands what was written to the writer and makes room for `n` more.
+    /// Hands what was written to the writer and makes room for `n` more, at
+    /// most what `own` holds. The writer is never asked to make the room: its
+    /// buffer may be smaller, or fixed.
     fn refill(o: *Out, n: usize) Writer.Error!void {
+        aegis.assert.invariant(n <= o.own.len, "the room asked for fits the buffer of its own");
         try o.flush();
-        if (o.direct) o.dest = try o.w.writableSliceGreedy(@max(n, direct_min)) else o.dest = &o.own;
+        o.direct = o.w.unusedCapacityLen() >= @max(n, direct_min);
+        if (o.direct) o.dest = o.w.unusedCapacitySlice() else o.dest = &o.own;
     }
 
     fn flush(o: *Out) Writer.Error!void {
-        if (o.direct) {
-            o.w.advance(o.len);
-            o.dest = o.dest[o.len..];
-        } else try o.w.writeAll(o.own[0..o.len]);
+        const n = o.len;
         o.len = 0;
+        if (o.direct) {
+            o.w.advance(n);
+            o.dest = o.dest[n..];
+        } else try o.w.writeAll(o.own[0..n]);
     }
 
     fn bytes(o: *Out, run: []const u8) Writer.Error!void {
         if (run.len > o.dest.len - o.len) {
-            if (run.len > 4 * o.own.len or !o.direct) {
+            if (run.len > o.own.len) {
                 try o.flush();
-                try o.w.writeAll(run);
-                if (o.direct) o.dest = o.w.buffer[o.w.end..] else o.dest = &o.own;
-                return;
+                // The writer's buffer moves as it takes the run.
+                o.dest = &.{};
+                return o.w.writeAll(run);
             }
             try o.refill(run.len);
         }
