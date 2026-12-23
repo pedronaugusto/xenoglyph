@@ -360,10 +360,11 @@ fn stdDecode(bytes: []const u8) !u21 {
     };
 }
 
-/// Marks of many classes, some that compose, joiners, Hangul jamo and
-/// syllables, compatibility characters, and a few letters.
-const marks = [_]u21{ 0x345, 0x300, 0x301, 0x302, 0x303, 0x307, 0x308, 0x30a, 0x323, 0x327, 0x328, 0x331, 0x345, 0x5b0, 0x5bf, 0x93c, 0x94d, 0xe38, 0x1dce, 0x302a, 0x302b, 0x1d167, 0x344, 0xf73, 0xf75 };
-const bases = [_]u21{ 'a', 'e', 'o', 'A', 0x3b1, 0x3b9, 0x928, 0x1100, 0x1161, 0x11a8, 0xac00, 0xac01, 0x1e0b, 0x212b, 0xfb01, 0x2460, 0xfdfa, 0x1f1, 0xb47, 0xb3e };
+/// Marks of many classes, some that compose, and some whose prototypes are of
+/// other classes or starters; joiners, Hangul jamo and syllables, compatibility
+/// characters, a starter whose prototype is a mark, and a few letters.
+const marks = [_]u21{ 0x345, 0x300, 0x301, 0x302, 0x303, 0x307, 0x308, 0x30a, 0x323, 0x327, 0x328, 0x331, 0x345, 0x5b0, 0x5bf, 0x93c, 0x94d, 0xe38, 0x1dce, 0x302a, 0x302b, 0x1d167, 0x344, 0xf73, 0xf75, 0x5ba, 0x64b, 0x32e };
+const bases = [_]u21{ 'a', 'e', 'o', 'A', 0x3b1, 0x3b9, 0x928, 0x1100, 0x1161, 0x11a8, 0xac00, 0xac01, 0x1e0b, 0x212b, 0xfb01, 0x2460, 0xfdfa, 0x1f1, 0xb47, 0xb3e, 0x200d, 0x945 };
 
 fn markText(case: *shakedown.Case, max_len: usize) ![]const u8 {
     var out: std.ArrayList(u8) = .empty;
@@ -569,6 +570,18 @@ fn skeletonOf(gpa: std.mem.Allocator, bytes: []const u8, direction: xenoglyph.se
     var w: std.Io.Writer.Allocating = .init(gpa);
     try xenoglyph.security.skeleton(&w.writer, bytes, .{ .direction = direction }, try security_test.buffersFor(gpa, bytes));
     return w.written();
+}
+
+fn logicalSkeletons(_: void, case: *shakedown.Case) anyerror!void {
+    const bytes = if (gen.boolean(case.source)) try markText(case, 1200) else try text(case);
+    case.note("text: {any}", .{bytes});
+    var it: xenoglyph.security.Skeleton = .init(bytes, .{ .direction = .logical }, .{});
+    for (try oracle.skeleton(case.gpa, bytes)) |w| try std.testing.expectEqual(@as(?u21, w), it.next());
+    try std.testing.expectEqual(null, it.next());
+}
+
+test "logical skeletons of any text, long runs of marks included, are the steps done plainly" {
+    try shakedown.check(std.testing.allocator, {}, logicalSkeletons, .{ .cases = 1000 });
 }
 
 fn security(_: void, case: *shakedown.Case) anyerror!void {

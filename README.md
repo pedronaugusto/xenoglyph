@@ -487,7 +487,9 @@ A skeleton is an iterator (`security.Skeleton`) of four steps, each reading the
 one before as the next needs it: the code points as shown, decomposed and
 canonically ordered, mapped, and ordered again (prototypes are in NFD, so the
 second NFD only orders). Nothing is allocated, and `confusable` stops at the
-first code point where the two skeletons differ. Showing text in display order
+first code point where the two skeletons differ. A run of more than 32 marks is
+read a few times for each combining class in it, so its cost is proportional to
+the run and its classes, as normalizing it is. Showing text in display order
 resolves its paragraphs with `bidi` (UAX #9 up to L2, then a right-to-left
 run's combining marks after their base and its bases mirrored, L3 and L4), in
 the caller's `Buffers`, as long as the text; text that a left-to-right

@@ -383,16 +383,9 @@ fn Mapped(comptime match: Match) type {
         held: [18]u21 = undefined,
         held_len: u8 = 0,
         held_count: usize = 0,
-        /// Private: how many code points it has given, which tells
-        /// positions apart.
-        given: usize = 0,
 
         pub const Position = struct {
             at: Self,
-
-            pub fn eql(a: Position, b: Position) bool {
-                return a.at.given == b.at.given;
-            }
         };
 
         pub fn position(s: *const Self) Position {
@@ -430,7 +423,6 @@ fn Mapped(comptime match: Match) type {
                     break;
                 };
             }
-            s.given += 1;
             return s.out.take();
         }
 

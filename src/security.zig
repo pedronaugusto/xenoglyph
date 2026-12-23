@@ -291,9 +291,7 @@ pub const Skeleton = struct {
             display.runs = visualRuns(text, options.direction, buffers);
             display.enter();
         }
-        const decomposed: Decomposed = .{ .inner = display, .before = display.position() };
-        const first: First = .{ .source = decomposed };
-        return .{ .steps = .{ .full = .{ .source = .{ .inner = first, .before = first } } } };
+        return .{ .steps = .{ .full = .{ .source = .init(display) } } };
     }
 
     pub fn next(s: *Skeleton) ?u21 {
@@ -397,10 +395,6 @@ const Display = struct {
         at: usize,
         segment: usize,
         end: usize,
-
-        pub fn eql(a: Position, b: Position) bool {
-            return a.run == b.run and a.at == b.at and a.segment == b.segment and a.end == b.end;
-        }
     };
 
     pub fn position(d: *const Self) Position {
@@ -469,114 +463,148 @@ fn mark(cp: u21) bool {
     };
 }
 
-/// The code points of the first step, each fully decomposed: what the
-/// first NFD orders.
-const Decomposed = struct {
-    const Self = @This();
+/// The code points of the first step, `Shown`, each fully decomposed: what
+/// the first NFD orders.
+fn Decomposed(comptime Shown: type) type {
+    return struct {
+        const Self = @This();
 
-    inner: Display,
-    /// Where the first step stood before the code point being given out.
-    before: Display.Position,
-    expansion: [18]u21 = undefined,
-    len: u8 = 0,
-    index: u8 = 0,
+        inner: Shown,
+        /// Where the first step stood before the code point being given out.
+        before: Shown.Position,
+        expansion: [18]u21 = undefined,
+        len: u8 = 0,
+        index: u8 = 0,
+        /// The non-starters are left out whose prototypes hold neither this
+        /// combining class nor a starter; null leaves out none.
+        only: ?u8 = null,
 
-    pub const Position = struct {
-        inner: Display.Position,
-        index: u8,
+        pub const Position = struct {
+            inner: Shown.Position,
+            index: u8,
+        };
 
-        pub fn eql(a: Position, b: Position) bool {
-            return a.index == b.index and a.inner.eql(b.inner);
+        pub fn position(d: *const Self) Position {
+            if (d.index < d.len) return .{ .inner = d.before, .index = d.index };
+            return .{ .inner = d.inner.position(), .index = 0 };
+        }
+
+        pub fn seek(d: *Self, p: Position) void {
+            d.inner.seek(p.inner);
+            d.len = 0;
+            d.index = 0;
+            if (p.index > 0 and d.load()) d.index = p.index;
+        }
+
+        pub fn next(d: *Self) ?u21 {
+            while (d.index < d.len or d.load()) {
+                const cp = d.expansion[d.index];
+                d.index += 1;
+                if (d.only) |class| if (!reaches(cp, class)) continue;
+                return cp;
+            }
+            return null;
+        }
+
+        fn load(d: *Self) bool {
+            d.before = d.inner.position();
+            const cp = d.inner.next() orelse return false;
+            d.len = @intCast(normalize.decompose(cp, .nfd, &d.expansion).len);
+            d.index = 0;
+            return true;
         }
     };
+}
 
-    pub fn position(d: *const Self) Position {
-        if (d.index < d.len) return .{ .inner = d.before, .index = d.index };
-        return .{ .inner = d.inner.position(), .index = 0 };
+/// Whether the second NFD has to read `cp` of the first to find a run's
+/// non-starters of `class`: a starter, which ends a run of the first, or a
+/// non-starter whose prototype holds one of `class`, or a starter, which ends
+/// a run of the second.
+fn reaches(cp: u21, class: u8) bool {
+    if (normalize.combiningClass(cp) == 0) return true;
+    if (properties.core(cp).default_ignorable_code_point) return false;
+    const p: Prototype = .of(cp);
+    var i: u8 = 0;
+    while (i < p.len) : (i += 1) {
+        const c = normalize.combiningClass(p.at(i));
+        if (c == class or c == 0) return true;
     }
+    return false;
+}
 
-    pub fn seek(d: *Self, p: Position) void {
-        d.inner.seek(p.inner);
-        d.len = 0;
-        d.index = 0;
-        if (p.index > 0 and d.load()) d.index = p.index;
-    }
+/// The third step over the first two, `Shown` the first: the first NFD
+/// without default ignorables, each code point its prototype's. The step
+/// before keeps no positions, so a position here holds a copy of it to go
+/// back to.
+fn Map(comptime Shown: type) type {
+    return struct {
+        const Self = @This();
+        /// The first NFD.
+        const First = canonical.Canonical(Decomposed(Shown), false);
 
-    pub fn next(d: *Self) ?u21 {
-        if (d.index == d.len and !d.load()) return null;
-        defer d.index += 1;
-        return d.expansion[d.index];
-    }
+        inner: First,
+        /// The first NFD as it stood before the code point being given out.
+        before: First,
+        prototype: Prototype = .{},
+        index: u8 = 0,
 
-    fn load(d: *Self) bool {
-        d.before = d.inner.position();
-        const cp = d.inner.next() orelse return false;
-        d.len = @intCast(normalize.decompose(cp, .nfd, &d.expansion).len);
-        d.index = 0;
-        return true;
-    }
-};
+        const finished = std.math.maxInt(u8);
 
-/// The first NFD.
-const First = canonical.Canonical(Decomposed, false);
+        pub const Position = struct {
+            state: First,
+            /// The prototype's code point next, or `finished`: the first NFD
+            /// stands after the last code point it gave.
+            index: u8,
+        };
 
-/// The third step: the first NFD without default ignorables, each code
-/// point its prototype's. The step before keeps no positions, so a
-/// position here holds a copy of it to go back to.
-pub const Mapped = struct {
-    const Self = @This();
-
-    inner: First,
-    /// The first NFD as it stood before the code point being given out.
-    before: First,
-    /// How many code points of the first NFD have been read.
-    read: usize = 0,
-    prototype: Prototype = .{},
-    index: u8 = 0,
-
-    const finished = std.math.maxInt(u8);
-
-    pub const Position = struct {
-        state: First,
-        read: usize,
-        /// The prototype's code point next, or `finished`: the first NFD
-        /// stands after the code point `read` counts.
-        index: u8,
-
-        pub fn eql(a: Position, b: Position) bool {
-            return a.read == b.read and a.index == b.index;
+        fn init(shown: Shown) Self {
+            const first: First = .{ .source = .{ .inner = shown, .before = shown.position() } };
+            return .{ .inner = first, .before = first };
         }
-    };
 
-    pub fn position(m: *const Self) Position {
-        if (m.index < m.prototype.len) return .{ .state = m.before, .read = m.read, .index = m.index };
-        return .{ .state = m.inner, .read = m.read, .index = finished };
-    }
+        pub fn position(m: *const Self) Position {
+            if (m.index < m.prototype.len) return .{ .state = m.before, .index = m.index };
+            return .{ .state = m.inner, .index = finished };
+        }
 
-    pub fn seek(m: *Self, p: Position) void {
-        m.inner = p.state;
-        m.read = p.read;
-        m.prototype = .{};
-        m.index = 0;
-        if (p.index == finished) return;
-        m.before = p.state;
-        m.prototype = .of(m.inner.next() orelse aegis.assert.never("a position inside a prototype has its code point"));
-        m.index = p.index;
-    }
-
-    pub fn next(m: *Self) ?u21 {
-        while (m.index == m.prototype.len) {
-            m.before = m.inner;
-            const cp = m.inner.next() orelse return null;
-            m.read += 1;
-            if (properties.core(cp).default_ignorable_code_point) continue;
-            m.prototype = .of(cp);
+        pub fn seek(m: *Self, p: Position) void {
+            m.inner = p.state;
+            m.prototype = .{};
             m.index = 0;
+            if (p.index == finished) return;
+            m.before = p.state;
+            m.prototype = .of(m.inner.next() orelse aegis.assert.never("a position inside a prototype has its code point"));
+            m.index = p.index;
         }
-        defer m.index += 1;
-        return m.prototype.at(m.index);
-    }
-};
+
+        /// Leaves out what the second NFD does not need to find a run's
+        /// non-starters of `class`, before the first NFD orders it. That
+        /// ordering reads a long run once for each class it gives out, so
+        /// each class of the second reads only for the classes of the first
+        /// its code points come from.
+        pub fn restrict(m: *Self, class: u8) void {
+            for ([_]*First{ &m.inner, &m.before }) |first| {
+                first.source.only = class;
+                first.narrow();
+            }
+        }
+
+        pub fn next(m: *Self) ?u21 {
+            while (m.index == m.prototype.len) {
+                m.before = m.inner;
+                const cp = m.inner.next() orelse return null;
+                if (properties.core(cp).default_ignorable_code_point) continue;
+                m.prototype = .of(cp);
+                m.index = 0;
+            }
+            defer m.index += 1;
+            return m.prototype.at(m.index);
+        }
+    };
+}
+
+/// The third step of a skeleton.
+pub const Mapped = Map(Display);
 
 /// The second NFD: prototypes are in NFD, so ordering them is all it does.
 const Second = canonical.Canonical(Mapped, false);
@@ -714,4 +742,63 @@ fn dotted(cp: u21) bool {
         'i', 'j', 'l', 0x131, 0x237 => true,
         else => case.softDotted(cp),
     };
+}
+
+test "the skeleton of a long run reads it a few times for each combining class" {
+    // The first step in logical order, counting the code points read however
+    // often it is copied.
+    const Counted = struct {
+        inner: Display,
+        reads: *usize,
+
+        pub const Position = Display.Position;
+
+        pub fn position(c: *const @This()) Position {
+            return c.inner.position();
+        }
+
+        pub fn seek(c: *@This(), p: Position) void {
+            c.inner.seek(p);
+        }
+
+        pub fn next(c: *@This()) ?u21 {
+            c.reads.* += 1;
+            return c.inner.next();
+        }
+    };
+    // A mark of each combining class that is its own prototype, and U+05BA,
+    // whose prototype is of another class.
+    var alphabet: [256]u21 = undefined;
+    var classes: usize = 0;
+    var seen: std.bit_set.Static(256) = .empty;
+    for (0x300..0x3100) |i| {
+        const cp: u21 = @intCast(i);
+        const class = normalize.combiningClass(cp);
+        if (class == 0 or seen.isSet(class)) continue;
+        const own: Prototype = .of(cp);
+        var expansion: [18]u21 = undefined;
+        if (own.len != 1 or own.one != cp or normalize.decompose(cp, .nfd, &expansion).len != 1) continue;
+        seen.set(class);
+        alphabet[classes] = cp;
+        classes += 1;
+    }
+    alphabet[classes] = 0x5ba;
+    classes += 1;
+    try std.testing.expect(classes > 30);
+    // A base and 1,000 marks, each of the alphabet in turn.
+    var text: [1 + 1000 * 4]u8 = undefined;
+    text[0] = 'a';
+    var len: usize = 1;
+    for (0..1000) |i| len += try std.unicode.utf8Encode(alphabet[i % classes], text[len..]);
+
+    var reads: usize = 0;
+    const shown: Counted = .{ .inner = .{ .text = text[0..len], .runs = &.{} }, .reads = &reads };
+    var it: canonical.Canonical(Map(Counted), false) = .{ .source = .init(shown) };
+    var given: usize = 0;
+    while (it.next()) |_| given += 1;
+    try std.testing.expectEqual(1001, given);
+    // For each class: once to find where the run ends, once to find the
+    // classes its marks come from, and once for each of those, which is one
+    // but for U+05BA's.
+    try std.testing.expect(reads < 4 * classes * 1001);
 }

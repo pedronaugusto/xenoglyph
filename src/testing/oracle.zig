@@ -483,6 +483,21 @@ fn normalizedCodePoints(gpa: std.mem.Allocator, comptime form: xenoglyph.normali
     return normalized(gpa, form, .{ .code_points = try gpa.dupe(u21, cps), .offsets = &.{} });
 }
 
+/// UTS #39's internalSkeleton the plain way: the whole text in NFD, each
+/// code point of it replaced by its own skeleton (its prototype, or nothing for
+/// a default ignorable), and the result in NFD.
+pub fn skeleton(gpa: std.mem.Allocator, bytes: []const u8) ![]u21 {
+    const d: Decoded = try .init(gpa, bytes);
+    var mapped: std.ArrayList(u21) = .empty;
+    for (try normalized(gpa, .nfd, d)) |cp| {
+        var buffer: [4]u8 = undefined;
+        const len = std.unicode.utf8Encode(cp, &buffer) catch unreachable; // unreachable: code points of decoded text are scalar values
+        var own: xenoglyph.security.Skeleton = .init(buffer[0..len], .{ .direction = .logical }, .{});
+        while (own.next()) |p| try mapped.append(gpa, p);
+    }
+    return normalizedCodePoints(gpa, .nfd, mapped.items);
+}
+
 /// Full case folding of code points, through their UTF-8.
 fn folded(gpa: std.mem.Allocator, cps: []const u21, options: xenoglyph.case.Options) ![]u21 {
     var text: std.ArrayList(u8) = .empty;

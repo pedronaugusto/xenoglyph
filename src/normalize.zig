@@ -141,10 +141,6 @@ fn Decomposer(comptime decomposition: Decomposition) type {
         pub const Position = struct {
             byte: usize,
             index: u8,
-
-            pub fn eql(a: Position, b: Position) bool {
-                return a.byte == b.byte and a.index == b.index;
-            }
         };
 
         bytes: []const u8,

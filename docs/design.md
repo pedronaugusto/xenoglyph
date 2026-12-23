@@ -75,6 +75,9 @@ flags.
 
 - The skeleton is four iterator steps (display order, decompose and order, drop default ignorables and map, order
   again), allocating nothing; display order uses `bidi` only where it can differ from logical order.
+- The second ordering of a run past the 32-code-point buffer asks the first for one combining class at a time, and the
+  first is given only the marks whose prototypes hold that class (or a starter, which ends the run). Ordering the
+  whole run again for each class would cost the square of the classes.
 - A profile is tested per NFC segment with canonical equivalence (the segment's code points or its NFD's), which
   matches ICU where a whole-string NFC-or-NFD test refused mixed cases.
 - Not built: the whole-script confusable test of one string, CLDR exemplar characters, UAX #31 identifier syntax.

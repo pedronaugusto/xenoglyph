@@ -35,6 +35,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `encoding.Decoder.consumed` at a malformed sequence in `.fatal` mode is the bytes up to the one the error was found
   at, with `.bom = .sniff` and `.utf_8` too: what sniffing for a BOM looked at past it is not counted, and not held.
 - `word.boundaryAfter` and `sentence.boundaryAfter` at the end of the text, of an empty one too, give that end.
+- `security.skeleton` and `security.confusable` read a run of more than 32 marks a few times for each combining class
+  in it: a cost proportional to the run and its classes, as normalizing's is.
 
 ## [0.6.3] - 2026-12-20
 

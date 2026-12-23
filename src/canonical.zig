@@ -3,6 +3,7 @@
 //! composites they read, internal to xenoglyph: `normalize` runs it over a
 //! text's decomposition, and `case` over the stages of the caseless
 //! matches. Nothing allocates.
+const std = @import("std");
 const aegis = @import("aegis");
 const data = @import("data.zig");
 
@@ -52,9 +53,13 @@ pub fn compose(first: u21, second: u21) ?u21 {
 
 /// Canonical ordering, and for `composes` canonical composition, of the
 /// fully decomposed code points `Source` gives: anything with `next() ?u21`,
-/// `position() Source.Position`, `seek(Source.Position)` and
-/// `Position.eql`. A run is ordered in a buffer of 32 code points; a longer
-/// run is read again from its positions once for each combining class in it.
+/// `position() Source.Position` and `seek(Source.Position)`. A run is
+/// ordered in a buffer of 32 code points; a longer run is read again from
+/// where it starts once for each combining class in it.
+///
+/// A source for which reading a run again costs more than passing over its
+/// code points has `restrict(class)` too: from there it may leave out the
+/// non-starters of every other class, and never a starter.
 pub fn Canonical(comptime Source: type, comptime composes: bool) type {
     return struct {
         const Self = @This();
@@ -78,13 +83,16 @@ pub fn Canonical(comptime Source: type, comptime composes: bool) type {
         /// A run of non-starters too long for the buffer, given out a
         /// combining class at a time.
         pub const Long = struct {
-            /// Where the run's non-starters start and where they end.
+            /// Where the run's non-starters start.
             marks: Position,
-            end: Position,
+            /// The combining classes still to give out after `class`; with
+            /// `narrowed`, some of them may be left out of the source since.
+            classes: std.bit_set.Static(256),
+            narrowed: bool = false,
             /// The combining class being given out, and where its reading
-            /// stands.
+            /// stands: null before the first class and after each.
             class: u8 = 0,
-            cursor: Position,
+            cursor: ?Position = null,
             /// For the composed forms: the run's starter as the compositions
             /// so far make it, and whether a non-starter of `class` was kept.
             starter: ?u21,
@@ -201,17 +209,21 @@ pub fn Canonical(comptime Source: type, comptime composes: bool) type {
             it.len = kept;
         }
 
-        /// A run longer than the buffer: finds where its non-starters end,
-        /// then gives out its starter and the non-starters a class at a time.
+        /// A run longer than the buffer: finds its combining classes and where
+        /// its non-starters end, then gives out its starter and the
+        /// non-starters a class at a time.
         fn startLong(it: *Self, starter: ?u21, marks: Position) void {
             var scan = it.source;
             scan.seek(marks);
-            var end = scan.position();
+            var end = marks;
+            var classes: std.bit_set.Static(256) = .empty;
             while (scan.next()) |cp| {
-                if (combiningClass(cp) == 0) break;
+                const class = combiningClass(cp);
+                if (class == 0) break;
+                classes.set(class);
                 end = scan.position();
             }
-            const long: Long = .{ .marks = marks, .end = end, .cursor = end, .starter = starter };
+            const long: Long = .{ .marks = marks, .classes = classes, .starter = starter };
             it.source.seek(end);
             it.out = 0;
             it.len = 0;
@@ -219,7 +231,7 @@ pub fn Canonical(comptime Source: type, comptime composes: bool) type {
                 it.buffer[0] = s;
                 it.len = 1;
                 if (composes) {
-                    const result = it.composeLong(long, s);
+                    const result = it.composeLong(&long, s);
                     it.buffer[0] = result.starter;
                     // Every non-starter composed: the starter stays open to
                     // the starter after the run, as in a short run.
@@ -229,19 +241,37 @@ pub fn Canonical(comptime Source: type, comptime composes: bool) type {
             it.long = long;
         }
 
+        /// The source at the start of a long run's non-starters, to read
+        /// those of `class` from.
+        fn reading(it: *const Self, long: *const Long, class: u8) Source {
+            var scan = it.source;
+            scan.seek(long.marks);
+            if (@hasDecl(Source, "restrict")) scan.restrict(class);
+            return scan;
+        }
+
+        /// The next non-starter of `class` in the run `scan` stands in, or
+        /// null where the run ends.
+        fn nextOf(scan: *Source, class: u8) ?u21 {
+            while (scan.next()) |cp| {
+                const c = combiningClass(cp);
+                if (c == class) return cp;
+                if (c == 0) return null;
+            }
+            return null;
+        }
+
         /// Every composition of a long run, in canonical order: the final
         /// starter, and whether any non-starter is kept.
-        fn composeLong(it: *const Self, long: Long, first: u21) struct { starter: u21, kept: bool } {
+        fn composeLong(it: *const Self, long: *const Long, first: u21) struct { starter: u21, kept: bool } {
             var starter = first;
             var any_kept = false;
-            var class: u8 = 0;
-            while (it.classAbove(long, class)) |c| : (class = c) {
-                var scan = it.source;
-                scan.seek(long.marks);
+            var classes = long.classes;
+            while (classes.toggleFirstSet()) |index| {
+                const class: u8 = @intCast(index);
+                var scan = it.reading(long, class);
                 var kept = false;
-                while (!scan.position().eql(long.end)) {
-                    const cp = scan.next() orelse aegis.assert.never("a long run's non-starters lie before its end");
-                    if (combiningClass(cp) != c) continue;
+                while (nextOf(&scan, class)) |cp| {
                     if (!kept) if (compose(starter, cp)) |composite| {
                         starter = composite;
                         continue;
@@ -253,42 +283,56 @@ pub fn Canonical(comptime Source: type, comptime composes: bool) type {
             return .{ .starter = starter, .kept = any_kept };
         }
 
-        /// The smallest combining class above `class` among a long run's
-        /// non-starters.
-        fn classAbove(it: *const Self, long: Long, class: u8) ?u8 {
+        /// Tells a long run that `source` leaves out some of its non-starters
+        /// from here on, so that a class with none left is not read for. Which
+        /// are left is looked up only once the class being given out ends: a
+        /// reader may need no more than that.
+        pub fn narrow(it: *Self) void {
+            if (it.long) |*long| long.narrowed = true;
+        }
+
+        /// The combining classes of the non-starters `source` gives of a long
+        /// run.
+        fn classesOf(it: *const Self, long: *const Long) std.bit_set.Static(256) {
             var scan = it.source;
             scan.seek(long.marks);
-            var best: ?u8 = null;
-            while (!scan.position().eql(long.end)) {
-                const c = combiningClass(scan.next() orelse aegis.assert.never("a long run's non-starters lie before its end"));
-                if (c > class and (best == null or c < best.?)) best = c;
+            var classes: std.bit_set.Static(256) = .empty;
+            while (scan.next()) |cp| {
+                const class = combiningClass(cp);
+                if (class == 0) break;
+                classes.set(class);
             }
-            return best;
+            return classes;
         }
 
         /// The next non-starter of a long run, or null when it is done.
         fn nextLong(it: *Self) ?u21 {
             const long = if (it.long) |*run| run else aegis.assert.never("nextLong runs only inside a long run");
             while (true) {
-                if (long.cursor.eql(long.end)) {
-                    long.class = it.classAbove(long.*, long.class) orelse {
+                var scan = it.source;
+                if (long.cursor) |cursor| scan.seek(cursor) else {
+                    if (long.narrowed) {
+                        long.classes.setIntersection(it.classesOf(long));
+                        long.narrowed = false;
+                    }
+                    const class = long.classes.toggleFirstSet() orelse {
                         it.long = null;
                         return null;
                     };
-                    long.cursor = long.marks;
+                    long.class = @intCast(class);
                     long.kept = false;
+                    scan = it.reading(long, long.class);
                 }
-                var scan = it.source;
-                scan.seek(long.cursor);
-                const cp = scan.next() orelse aegis.assert.never("a long run's cursor is before its end");
-                long.cursor = scan.position();
-                if (combiningClass(cp) != long.class) continue;
-                if (composes) if (long.starter) |s| if (!long.kept) if (compose(s, cp)) |composite| {
-                    long.starter = composite;
-                    continue;
-                };
-                long.kept = true;
-                return cp;
+                while (nextOf(&scan, long.class)) |cp| {
+                    if (composes) if (long.starter) |s| if (!long.kept) if (compose(s, cp)) |composite| {
+                        long.starter = composite;
+                        continue;
+                    };
+                    long.kept = true;
+                    long.cursor = scan.position();
+                    return cp;
+                }
+                long.cursor = null;
             }
         }
     };
