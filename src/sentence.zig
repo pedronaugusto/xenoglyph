@@ -77,8 +77,10 @@ fn saTerm(c: SentenceBreak) bool {
 const Run = enum { none, close, space, separator };
 
 /// The end of the sentence that starts at `start`, which must be a boundary
-/// (the start of the text, or the end of an earlier sentence).
+/// (the start of the text, or the end of an earlier sentence); `start` itself
+/// at the end of the text, where no sentence starts.
 pub fn boundaryAfter(bytes: []const u8, start: Bytes) Bytes {
+    if (start.eql(.fromRaw(bytes.len))) return start;
     return .fromRaw(endOf(bytes, start.raw()));
 }
 
@@ -160,4 +162,10 @@ test "sentences" {
     const want = [_][]const u8{ "He said, \u{201c}Are you going?\u{201d} ", "John shook his head. etc. ok.\n", "\n", "The end." };
     for (want) |w| try std.testing.expectEqualStrings(w, it.next().?);
     try std.testing.expectEqual(null, it.next());
+}
+
+test "the boundary after the end of a text is its end" {
+    try std.testing.expectEqual(0, boundaryAfter("", .fromRaw(0)).raw());
+    try std.testing.expectEqual(3, boundaryAfter("Hi.", .fromRaw(0)).raw());
+    try std.testing.expectEqual(3, boundaryAfter("Hi.", .fromRaw(3)).raw());
 }

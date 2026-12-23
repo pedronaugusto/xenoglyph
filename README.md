@@ -694,7 +694,7 @@ that writes takes its `*std.Io.Writer` first.
 | `width.string(text, options)` | A string's terminal columns, as `Columns` |
 | `width.cluster(bytes, options)` | One cluster's columns, 0 to 2 |
 | `width.codepoint(cp, options)` | One code point's columns, 0 to 2 |
-| `word.boundaryAfter(text, start)`, `sentence.boundaryAfter(text, start)` | Where the segment that starts at a boundary ends |
+| `word.boundaryAfter(text, start)`, `sentence.boundaryAfter(text, start)` | Where the segment that starts at a boundary ends; the end of the text at its end |
 | `generalCategory`, `script`, `scriptExtensions`, `eastAsianWidth` | General_Category, Script, Script_Extensions (sorted), East_Asian_Width |
 | `graphemeBreak`, `indicConjunctBreak`, `wordBreak`, `sentenceBreak`, `lineBreak` | The break classes of UAX #29 and UAX #14 |
 | `emoji(cp)` | Emoji, Emoji_Presentation, Emoji_Modifier, Emoji_Modifier_Base, Emoji_Component, Extended_Pictographic, and whether it has emoji variation sequences |

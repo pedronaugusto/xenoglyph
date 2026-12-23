@@ -34,6 +34,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   point was split between pieces.
 - `encoding.Decoder.consumed` at a malformed sequence in `.fatal` mode is the bytes up to the one the error was found
   at, with `.bom = .sniff` and `.utf_8` too: what sniffing for a BOM looked at past it is not counted, and not held.
+- `word.boundaryAfter` and `sentence.boundaryAfter` at the end of the text, of an empty one too, give that end.
 
 ## [0.6.3] - 2026-12-20
 

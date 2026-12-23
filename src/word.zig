@@ -104,8 +104,10 @@ fn effectiveFrom(bytes: []const u8, at: usize) ?WordBreak {
 }
 
 /// The end of the segment that starts at `start`, which must be a boundary
-/// (the start of the text, or the end of an earlier segment).
+/// (the start of the text, or the end of an earlier segment); `start` itself
+/// at the end of the text, where no segment starts.
 pub fn boundaryAfter(bytes: []const u8, start: Bytes) Bytes {
+    if (start.eql(.fromRaw(bytes.len))) return start;
     return .fromRaw(endOf(bytes, start.raw()));
 }
 
@@ -256,6 +258,12 @@ test "words of a sentence" {
     const want = [_][]const u8{ "The", " ", "quick", " ", "(", "\u{201c}", "brown", "\u{201d}", ")", " ", "fox", " ", "can\u{2019}t", " ", "jump", " ", "32.3", " ", "feet", ",", " ", "right", "?" };
     for (want) |w| try std.testing.expectEqualStrings(w, it.next().?);
     try std.testing.expectEqual(null, it.next());
+}
+
+test "the boundary after the end of a text is its end" {
+    try std.testing.expectEqual(0, boundaryAfter("", .fromRaw(0)).raw());
+    try std.testing.expectEqual(3, boundaryAfter("abc", .fromRaw(0)).raw());
+    try std.testing.expectEqual(3, boundaryAfter("abc", .fromRaw(3)).raw());
 }
 
 test "the pairs table is what joins answers in every context a rule reads" {
