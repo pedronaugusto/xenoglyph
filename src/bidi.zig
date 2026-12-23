@@ -553,13 +553,11 @@ const Stack = struct {
     }
 
     fn push(s: *Stack, entry: Entry) void {
-        var pushed = entry;
-        s.entries.append(&pushed) catch aegis.assert.never("an entry is pushed only below max_depth, which the stack holds");
+        s.entries.append(entry) catch aegis.assert.never("an entry is pushed only below max_depth, which the stack holds");
     }
 
     fn pop(s: *Stack) void {
-        var popped = s.top();
-        s.entries.pop(&popped) catch aegis.assert.never("the paragraph's entry is never popped");
+        _ = s.entries.pop() orelse aegis.assert.never("the paragraph's entry is never popped");
     }
 };
 
@@ -826,10 +824,9 @@ fn Context(comptime Source: type) type {
                 if (c.slots[at].class != .other_neutral) continue;
                 const b = c.source.bracket(at, c.source.at(at).code_point) orelse continue;
                 if (b.opening) {
-                    var open: Open = .{ .id = b.id, .at = at };
                     // BD16: past 63 open brackets, nothing more in the sequence pairs
-                    const pushed = if (stack.append(&open)) |_| true else |_| false;
-                    if (!pushed) break :find;
+                    if (stack.isFull()) break :find;
+                    stack.append(.{ .id = b.id, .at = at }) catch aegis.assert.never("a stack not full has room");
                 } else {
                     const opened = stack.constItems();
                     var k = opened.len;
@@ -840,12 +837,7 @@ fn Context(comptime Source: type) type {
                             c.slots[opened[k].at].link = @intCast(at);
                             any = true;
                             // The pair closes every bracket opened after it.
-                            var closed: Open = undefined;
-                            while (stack.len() > k) {
-                                // the stack holds more than k: a pop finds one
-                                const popped = if (stack.pop(&closed)) |_| true else |_| false;
-                                if (!popped) break;
-                            }
+                            while (stack.len() > k) _ = stack.pop();
                             break;
                         }
                     }

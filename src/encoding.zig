@@ -22,10 +22,7 @@ pub fn forLabel(label: []const u8) ?Encoding {
     const trimmed = std.mem.trim(u8, label, "\t\n\x0c\r ");
     // No label is longer: a longer one names nothing.
     var lower: aegis.bounded.Array(u8, 32) = .init;
-    for (trimmed) |c| {
-        var byte = std.ascii.toLower(c);
-        lower.append(&byte) catch return null;
-    }
+    for (trimmed) |c| lower.append(std.ascii.toLower(c)) catch return null;
     const key = lower.constItems();
     var low: usize = 0;
     var high: usize = tables.labels.len;
@@ -1179,8 +1176,7 @@ pub const Encoder = struct {
             const kept = joined.len();
             var taken: usize = 0;
             while (!joined.isFull() and taken < input.len and incomplete(joined.constItems())) : (taken += 1) {
-                var byte = input[taken];
-                joined.append(&byte) catch aegis.assert.never("a code point not yet full has room for its next byte");
+                joined.append(input[taken]) catch aegis.assert.never("a code point not yet full has room for its next byte");
             }
             if (!last and incomplete(joined.constItems())) {
                 e.held = joined;

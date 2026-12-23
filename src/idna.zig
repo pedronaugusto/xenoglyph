@@ -213,7 +213,7 @@ const Work = struct {
             if (!first) try work.push('.');
             first = false;
             var skipped = false;
-            defer skip.append(&skipped) catch aegis.assert.never("there is at most one more label than code points");
+            defer skip.append(skipped) catch aegis.assert.never("there is at most one more label than code points");
             if (!std.mem.startsWith(u8, label, "xn--")) {
                 try work.pushUtf8(label);
                 continue;
@@ -265,8 +265,7 @@ const Work = struct {
     }
 
     fn push(work: *Work, cp: u21) error{NameTooLong}!void {
-        var pushed = cp;
-        work.code_points.append(&pushed) catch return error.NameTooLong;
+        work.code_points.append(cp) catch return error.NameTooLong;
     }
 
     fn pushUtf8(work: *Work, text: []const u8) error{NameTooLong}!void {
@@ -513,7 +512,7 @@ pub fn check2008(name: []const u8) error{NameTooLong}!Failures2008 {
             if (len > 63) f.length = true;
         }
         bound.end = work.code_points.len();
-        bounds.append(&bound) catch return error.NameTooLong;
+        bounds.append(bound) catch return error.NameTooLong;
     }
     if (ace_total > 253) f.length = true;
     const bidi_name = work.isBidiName();

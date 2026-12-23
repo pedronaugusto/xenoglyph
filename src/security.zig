@@ -688,8 +688,7 @@ fn marks(text: []const u8, f: *Failures) void {
         switch (properties.generalCategory(cp)) {
             .nonspacing_mark, .enclosing_mark => {
                 if (std.mem.findScalar(u21, run.constItems(), cp) != null) f.repeated_mark = true;
-                var mark_cp = cp;
-                if (!run.isFull()) run.append(&mark_cp) catch aegis.assert.never("a run not full has room");
+                if (!run.isFull()) run.append(cp) catch aegis.assert.never("a run not full has room");
                 len += 1;
                 if (len > 4) f.long_mark_run = true;
             },
