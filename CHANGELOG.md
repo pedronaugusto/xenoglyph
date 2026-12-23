@@ -32,6 +32,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   failure, whatever `check_hyphens` is. Of the checks only `std3_rules` and `verify_dns_length` hold for it.
 - `encoding.Encoder.consumed` at an unmappable code point in `.fatal` mode is the bytes before it, also where the code
   point was split between pieces.
+- `encoding.Decoder.consumed` at a malformed sequence in `.fatal` mode is the bytes up to the one the error was found
+  at, with `.bom = .sniff` and `.utf_8` too: what sniffing for a BOM looked at past it is not counted, and not held.
 
 ## [0.6.3] - 2026-12-20
 

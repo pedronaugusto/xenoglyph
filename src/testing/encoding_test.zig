@@ -142,6 +142,36 @@ test "BOM sniffing, error modes and the replacement encoding" {
     try std.testing.expectEqualStrings("\x1b$BF|\x1b(B&#128512;", out.written());
 }
 
+/// Decodes `input` in two pieces split at `at`, to its end or to a malformed
+/// sequence; returns whether it was one, and how far the decoder says it read.
+fn decodeSplit(d: *encoding.Decoder, w: *std.Io.Writer, input: []const u8, at: usize) !struct { malformed: bool, consumed: u64 } {
+    for ([_][]const u8{ input[0..at], input[at..] }, 1..) |piece, k| d.decode(w, piece, k == 2) catch |err| switch (err) {
+        error.Malformed => return .{ .malformed = true, .consumed = d.consumed },
+        error.WriteFailed => |failed| return failed,
+    };
+    return .{ .malformed = false, .consumed = d.consumed };
+}
+
+test "a fatal decoder has read up to the malformed byte, sniffing for a BOM or not" {
+    var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer out.deinit();
+    // Each starts as a BOM does and is none.
+    for (every) |e| for ([_][]const u8{ "\xffab", "\xfeab", "\xefab", "\xef\xbbab", "\xef\xbb\xff" }) |input| for (0..input.len + 1) |at| {
+        var plain: encoding.Decoder = .init(e, .{ .mode = .fatal, .bom = .none });
+        var sniffing: encoding.Decoder = .init(e, .{ .mode = .fatal, .bom = .sniff });
+        const want = try decodeSplit(&plain, &out.writer, input, at);
+        try std.testing.expectEqual(want, try decodeSplit(&sniffing, &out.writer, input, at));
+    };
+    var d: encoding.Decoder = .init(.utf_8, .{ .mode = .fatal });
+    out.clearRetainingCapacity();
+    try std.testing.expectError(error.Malformed, d.decode(&out.writer, "\xffab", true));
+    try std.testing.expectEqual(@as(u64, 1), d.consumed);
+    // Given again from there, the rest is read once.
+    try d.decode(&out.writer, "ab", true);
+    try std.testing.expectEqualStrings("ab", out.written());
+    try std.testing.expectEqual(@as(u64, 3), d.consumed);
+}
+
 /// Encodes `stream` a piece at a time, the last its end.
 fn encodePieces(e: *encoding.Encoder, w: *std.Io.Writer, stream: []const []const u8) encoding.EncodeError!void {
     for (stream, 1..) |piece, k| try e.encode(w, piece, k == stream.len);

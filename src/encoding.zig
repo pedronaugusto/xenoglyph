@@ -314,7 +314,9 @@ pub const Decoder = struct {
     encoding: Encoding,
     options: DecodeOptions,
     /// Input bytes read; at an error in `.fatal` mode, those up to and
-    /// including the byte the error was found at.
+    /// including the byte the error was found at, the ones sniffing for a BOM
+    /// looked at past it left out. What follows them is the caller's to give
+    /// again, if it goes on.
     consumed: u64 = 0,
     /// Bytes the decoder put back (the standard's "prepend"), read before the
     /// input, the next on top.
@@ -324,6 +326,9 @@ pub const Decoder = struct {
     held: [3]u8 = undefined,
     held_len: u2 = 0,
     sniffed: bool = false,
+    /// How many bytes at the bottom of `queue` were sniffed and not decoded
+    /// yet.
+    sniffed_left: u8 = 0,
 
     // The standard's state, by encoding.
     lead: u8 = 0,
@@ -360,6 +365,7 @@ pub const Decoder = struct {
         switch (d.encoding) {
             // What came before a malformed sequence is written, then the error.
             inline else => |e| d.run(e, rest, last, &out) catch |err| {
+                if (err == error.Malformed) d.dropSniffed();
                 try out.flush();
                 return err;
             },
@@ -394,7 +400,18 @@ pub const Decoder = struct {
         }
         // Read from the input already: counted once, when held.
         d.prepend(keep);
+        d.sniffed_left = d.queued;
         return input[i..];
+    }
+
+    /// Leaves the sniffed bytes after a malformed sequence unread, as the
+    /// input after them is.
+    fn dropSniffed(d: *Decoder) void {
+        const kept = d.queued - d.sniffed_left;
+        @memmove(d.queue[0..kept], d.queue[d.sniffed_left..][0..kept]);
+        d.queued = kept;
+        d.consumed -= d.sniffed_left;
+        d.sniffed_left = 0;
     }
 
     fn couldBeBom(held: []const u8, only_utf8: bool) bool {
@@ -449,6 +466,7 @@ pub const Decoder = struct {
             if (e == .iso_2022_jp and i < input.len and d.queued == 0) i = try d.fastIso(input, i, out);
             const taken: Step = if (d.queued != 0) blk: {
                 d.queued -= 1;
+                d.sniffed_left = @min(d.sniffed_left, d.queued);
                 break :blk d.step(e, d.queue[d.queued]);
             } else if (i < input.len) blk: {
                 const b = input[i];
