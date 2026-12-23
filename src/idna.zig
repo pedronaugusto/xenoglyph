@@ -44,8 +44,8 @@ pub const Options = struct {
     /// to 63, and no empty root label (no trailing dot).
     verify_dns_length: bool = true,
     /// IgnoreInvalidPunycode: an ASCII label after `xn--` that does not
-    /// decode is kept as it is and not validated, no failure.
-    /// `verify_dns_length` still holds for it.
+    /// decode is kept as it is, no failure, and of the checks only
+    /// `std3_rules` and `verify_dns_length` hold for it.
     ignore_invalid_punycode: bool = false,
 
     /// The URL Standard's "domain to ASCII" (with beStrict false): no STD3
@@ -202,7 +202,8 @@ const Work = struct {
         normalize.write(&normal, .nfc, mapped.buffered()) catch return error.NameTooLong;
         const text = normal.buffered();
         // Convert each label: one after "xn--" decoded in place of its
-        // Punycode. A label that did not decode is kept and not validated.
+        // Punycode. A label that did not decode is kept and not validated,
+        // only held to the STD3 rules.
         // Whether each label, in order, is one not to validate. Each label
         // but the first pushed a full stop, so there is at most one more
         // label than there are code points.
@@ -245,12 +246,14 @@ const Work = struct {
         // The labels are split again below on the processed code points; a
         // full stop from Punycode was failed above, and the split then
         // only makes labels that are checked as any other.
-        // STD3 host names have no empty label but the root's at the end.
+        // STD3 host names are letters, digits and hyphens in ASCII, decoded
+        // or not, and have no empty label but the root's at the end.
         if (options.std3_rules) {
             var it = work.labels();
             var count: usize = 0;
             while (it.next()) |label| : (count += 1) {
                 if (label.code_points.len == 0 and (it.rest != null or count == 0)) failures.std3 = true;
+                if (!std3Ascii(label.code_points)) failures.std3 = true;
             }
         }
         const bidi_name = options.check_bidi and work.isBidiName();
@@ -287,7 +290,8 @@ const Work = struct {
     }
 };
 
-/// UTS #46 §4.1, the validity criteria, on one label.
+/// UTS #46 §4.1, the validity criteria, on one label, but for the STD3
+/// rules, which `process` holds every label to.
 fn validate(label: []const u21, options: Options, bidi_name: bool, failures: *Failures) void {
     if (label.len == 0) return;
     if (options.check_hyphens) {
@@ -302,8 +306,6 @@ fn validate(label: []const u21, options: Options, bidi_name: bool, failures: *Fa
             .valid, .deviation => {},
             .mapped, .ignored, .disallowed => failures.disallowed = true,
         }
-        if (options.std3_rules and cp < 0x80 and !(cp >= 'a' and cp <= 'z') and !(cp >= '0' and cp <= '9') and cp != '-')
-            failures.std3 = true;
     }
     if (options.check_joiners and !joinersAllowed(label)) failures.joiners = true;
     if (bidi_name and !bidiRule(label)) failures.bidi = true;
@@ -404,6 +406,15 @@ fn writeCodePoint(w: *Writer, cp: u21) Writer.Error!void {
 
 fn ascii(code_points: []const u21) bool {
     for (code_points) |cp| if (cp >= 0x80) return false;
+    return true;
+}
+
+/// Whether the ASCII in a label is only what the STD3 rules allow.
+fn std3Ascii(label: []const u21) bool {
+    for (label) |cp| switch (cp) {
+        'a'...'z', '0'...'9', '-' => {},
+        else => if (cp < 0x80) return false,
+    };
     return true;
 }
 
@@ -647,6 +658,8 @@ test "ignore_invalid_punycode keeps a label that does not decode as it is, no fa
         try testing.expect((try toAscii(&w, "xn--a.com", options)).disallowed);
         try testing.expect((try toAscii(&w, "xn--99999999.-a", .{ .ignore_invalid_punycode = true })).hyphens);
         try testing.expect((try toAscii(&w, "xn--\u{fc}.com", options)).punycode);
+        // The STD3 rules and the DNS lengths hold for the label kept.
+        try testing.expect((try toAscii(&w, "xn--a/b.com", options)).std3);
         try testing.expect((try toAscii(&w, "xn--999999999999999999999999999999999999999999999999999999999999", options)).dns_length);
     }
     var buf: [512]u8 = undefined;

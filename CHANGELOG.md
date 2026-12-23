@@ -29,7 +29,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   size. A run of UTF-8 longer than the buffer of a writer that drains (a file's, a socket's) is written whole, and a
   fixed writer takes any output that fits the room left in it.
 - `idna.Options.ignore_invalid_punycode` keeps an ASCII label after `xn--` that does not decode as it is, with no
-  failure, whatever `check_hyphens` is: the label is not validated. `verify_dns_length` still holds for it.
+  failure, whatever `check_hyphens` is. Of the checks only `std3_rules` and `verify_dns_length` hold for it.
 
 ## [0.6.3] - 2026-12-20
 
