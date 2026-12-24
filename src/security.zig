@@ -1,8 +1,8 @@
 //! Unicode security mechanisms (UTS #39): confusable detection by skeleton,
 //! mixed-script detection, restriction levels, the General Security Profile
 //! (Identifier_Status and Identifier_Type), and the checks of ICU's spoof
-//! checker: mixed numbers, unlikely runs of nonspacing marks, hidden
-//! overlays.
+//! checker: mixed numbers, unlikely runs of nonspacing and enclosing marks,
+//! hidden overlays.
 const std = @import("std");
 const aegis = @import("aegis");
 const bidi = @import("bidi.zig");
@@ -679,8 +679,8 @@ pub const Failures = packed struct(u8) {
 
 /// UTS #39's checks of an identifier, all of them: its code points against
 /// the identifier profile, its restriction level against `allowed`, mixed
-/// numbers, and the runs of nonspacing marks and hidden overlays §5.4 and
-/// ICU's spoof checker look for.
+/// numbers, and the runs of nonspacing and enclosing marks and the hidden
+/// overlays §5.4 and ICU's spoof checker look for.
 pub fn check(text: []const u8, allowed: RestrictionLevel) Failures {
     var f: Failures = .{};
     f.restricted = !inProfile(text);
@@ -715,8 +715,8 @@ fn decimalZero(cp: u21) u21 {
     return zeros[low - 1];
 }
 
-/// The longest run of nonspacing marks `repeated_mark` compares within:
-/// a longer run already fails `long_mark_run`.
+/// The longest run of nonspacing and enclosing marks `repeated_mark`
+/// compares within: a longer run already fails `long_mark_run`.
 const max_marks = 32;
 
 /// The mark checks, on the text's NFD: repeated marks, long runs, hidden
