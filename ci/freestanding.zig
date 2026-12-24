@@ -1,4 +1,4 @@
-//! Every public call builds for wasm32-freestanding in `zig build
+//! Every public call builds for wasm32-freestanding in `bay
 //! check-freestanding`: xenoglyph needs no OS and no allocator.
 const std = @import("std");
 const xenoglyph = @import("xenoglyph");
@@ -12,14 +12,14 @@ export fn xenoglyphWords(text: [*]const u8, len: usize) usize {
     var it = xenoglyph.words(text[0..len]);
     var n: usize = 0;
     while (it.next()) |w| n += @intFromBool(xenoglyph.word.isWordLike(w));
-    return n;
+    return n + xenoglyph.word.boundaryAfter(text[0..len], .fromRaw(0)).raw();
 }
 
 export fn xenoglyphSentences(text: [*]const u8, len: usize) usize {
     var it = xenoglyph.sentences(text[0..len]);
     var n: usize = 0;
     while (it.nextSpan()) |_| n += 1;
-    return n;
+    return n + xenoglyph.sentence.boundaryAfter(text[0..len], .fromRaw(0)).raw();
 }
 
 export fn xenoglyphWidth(text: [*]const u8, len: usize) usize {
@@ -52,13 +52,50 @@ export fn xenoglyphProperties(cp: u32) u32 {
         @backingInt(xenoglyph.sentenceBreak(c)) +
         @backingInt(xenoglyph.lineBreak(c)) +
         @backingInt(xenoglyph.script(c)) +
+        @backingInt(xenoglyph.bidiClass(c)) +
+        @backingInt(xenoglyph.joiningType(c)) +
         @as(u8, @bitCast(xenoglyph.emoji(c))) +
         @as(u32, @bitCast(xenoglyph.core(c))) +
         @as(u32, @intCast(xenoglyph.scriptExtensions(c).len));
 }
 
+/// How many ranges the property or value `name` names has.
+export fn xenoglyphRanges(name: [*]const u8, len: usize) usize {
+    const properties = xenoglyph.properties;
+    const given = name[0..len];
+    var n: usize = properties.whiteSpaceRanges().len + properties.coreRanges(.alphabetic).len;
+    if (properties.propertyNamed(given, .exact)) |property| switch (property) {
+        .binary => |b| n += properties.binaryRanges(b).len,
+        else => n += 1,
+    };
+    if (properties.binaryNamed(given, .loose)) |b| n += properties.binaryRanges(b).len;
+    if (properties.scriptNamed(given, .loose)) |s| n += properties.scriptRanges(s).len + properties.scriptExtensionRanges(s).len + s.code().len;
+    if (properties.generalCategoryNamed(given, .loose)) |value| switch (value) {
+        .category => |gc| n += properties.generalCategoryRanges(gc).len,
+        .group => |g| n += properties.generalCategoryGroupRanges(g).len,
+    };
+    if (properties.graphemeBreakNamed(given, .loose)) |v| n += properties.graphemeBreakRanges(v).len;
+    if (properties.wordBreakNamed(given, .loose)) |v| n += properties.wordBreakRanges(v).len;
+    if (properties.sentenceBreakNamed(given, .loose)) |v| n += properties.sentenceBreakRanges(v).len;
+    return n;
+}
+
 export fn xenoglyphColumns(cp: u32) usize {
     return xenoglyph.width.codepoint(@truncate(cp), .{}).raw();
+}
+
+export fn xenoglyphClusterColumns(cluster: [*]const u8, len: usize) usize {
+    return xenoglyph.width.cluster(cluster[0..len], .{}).raw();
+}
+
+export fn xenoglyphUtf8(text: [*]const u8, len: usize, out: [*]u8, out_len: usize) isize {
+    const bytes = text[0..len];
+    if (xenoglyph.utf8.wellFormed(bytes) == len) return @intCast(len);
+    if (xenoglyph.utf8.decode(bytes).code_point == xenoglyph.utf8.replacement) return -1;
+    var w: std.Io.Writer = .fixed(out[0..out_len]);
+    var it: xenoglyph.utf8.Iterator = .init(bytes);
+    xenoglyph.utf8.encode(&w, &it) catch return -2;
+    return @intCast(w.buffered().len);
 }
 
 export fn xenoglyphLines(text: [*]const u8, len: usize) usize {
@@ -73,8 +110,22 @@ export fn xenoglyphNormalize(text: [*]const u8, len: usize, out: [*]u8, out_len:
     xenoglyph.normalize.write(&w, .nfc, text[0..len]) catch return -1;
     xenoglyph.normalize.write(&w, .nfkd, text[0..len]) catch return -1;
     xenoglyph.normalize.write(&w, .nfkc_casefold, text[0..len]) catch return -1;
+    xenoglyph.normalize.write(&w, .nfkc_simple_casefold, text[0..len]) catch return -1;
+    if (xenoglyph.normalize.quickCheck(.nfkc, text[0..len]) == .no) return -3;
+    if (!xenoglyph.normalize.equal(.nfkd, text[0..len], w.buffered())) return -4;
     if (!xenoglyph.normalize.isNormalized(.nfd, text[0..len])) return -2;
     return @intCast(w.buffered().len);
+}
+
+export fn xenoglyphCodePoint(cp: u32, next: u32) usize {
+    const c: u21 = @truncate(cp);
+    var buffer: [18]u21 = undefined;
+    const case = xenoglyph.case;
+    return @as(usize, xenoglyph.normalize.combiningClass(c)) +
+        xenoglyph.normalize.decompose(c, .nfkc, &buffer).len +
+        (xenoglyph.normalize.compose(c, @truncate(next)) orelse 0) +
+        case.simpleLower(c) + case.simpleUpper(c) + case.simpleTitle(c) + case.simpleFold(c) +
+        case.simpleFoldOrbit(c).len + (case.nextFolding(c) orelse 0) + @intFromBool(case.softDotted(c));
 }
 
 export fn xenoglyphCase(text: [*]const u8, len: usize, out: [*]u8, out_len: usize) isize {
@@ -93,9 +144,40 @@ export fn xenoglyphBidi(text: [*]const u8, len: usize, levels: [*]xenoglyph.bidi
     const p: xenoglyph.bidi.Paragraph = .resolve(bytes, .fromRaw(0), .{}, .{ .levels = levels[0..len], .scratch = scratch[0..len] });
     const l = p.line(p.span, runs[0..len]);
     var it = l.visual();
-    var n: usize = 0;
+    var n: usize = @intFromBool(len > 0 and p.levelAt(.fromRaw(0)) == 1);
+    var level_runs = p.runs();
+    while (level_runs.next()) |_| n += 1;
     while (it.next()) |_| n += 1;
     return n + @intFromBool(xenoglyph.bidi.mirror('(') != null) + @intFromBool(xenoglyph.bidi.pairedBracket('[') != null);
+}
+
+export fn xenoglyphBidiClasses(classes: [*]const u8, len: usize, levels: [*]xenoglyph.bidi.Level, scratch: [*]xenoglyph.bidi.Scratch, runs: [*]xenoglyph.bidi.Run) usize {
+    const bidi = xenoglyph.bidi;
+    // The classes as an enum's numbers, one for each class of the text.
+    var list: [64]bidi.BidiClass = undefined;
+    const given = list[0..@min(len, list.len)];
+    for (given, classes[0..given.len]) |*class, number| class.* = std.enums.fromInt(bidi.BidiClass, number) orelse return 0;
+    const level = bidi.resolveClasses(given, .{}, .{ .levels = levels[0..given.len], .scratch = scratch[0..given.len] });
+    return bidi.reorderClasses(given, levels[0..given.len], 0, given.len, level, runs[0..given.len]).len;
+}
+
+export fn xenoglyphIdna(name: [*]const u8, len: usize, out: [*]u8, out_len: usize) isize {
+    const idna = xenoglyph.idna;
+    var w: std.Io.Writer = .fixed(out[0..out_len]);
+    const ascii = idna.toAscii(&w, name[0..len], .url) catch return -1;
+    const shown = idna.toUnicode(&w, name[0..len], .{}) catch return -2;
+    const valid = idna.check2008(name[0..len]) catch return -3;
+    if (ascii.any() or shown.any() or valid.any()) return -4;
+    if (len > 0 and idna.status2008(name[0]) == .disallowed) return -5;
+    return @intCast(w.buffered().len);
+}
+
+export fn xenoglyphPunycode(text: [*]const u8, len: usize, out: [*]u8, out_len: usize) isize {
+    var code_points: [64]u21 = undefined;
+    const decoded = xenoglyph.punycode.decode(text[0..len], &code_points) catch return -1;
+    var w: std.Io.Writer = .fixed(out[0..out_len]);
+    xenoglyph.punycode.encode(&w, decoded) catch return -2;
+    return @intCast(w.buffered().len);
 }
 
 export fn xenoglyphEncoding(label: [*]const u8, label_len: usize, bytes: [*]const u8, len: usize, out: [*]u8, out_len: usize) isize {
@@ -107,6 +189,20 @@ export fn xenoglyphEncoding(label: [*]const u8, label_len: usize, bytes: [*]cons
     var back: std.Io.Writer = .fixed(out[text.len..out_len]);
     xenoglyph.encoding.encode(&back, xenoglyph.encoding.outputEncoding(used), text, .{}) catch return -3;
     return @intCast(text.len + back.buffered().len);
+}
+
+export fn xenoglyphEncodingStream(encoding: u32, bytes: [*]const u8, len: usize, last: bool, out: [*]u8, out_len: usize) isize {
+    const encodings = xenoglyph.encoding.labels();
+    const e = encodings[encoding % encodings.len].encoding;
+    var w: std.Io.Writer = .fixed(out[0..out_len]);
+    var decoder: xenoglyph.encoding.Decoder = .init(e, .{ .mode = .fatal });
+    decoder.decode(&w, bytes[0..len], last) catch return -1;
+    const text = w.buffered();
+    var back: std.Io.Writer = .fixed(out[text.len..out_len]);
+    var encoder: xenoglyph.encoding.Encoder = .init(e, .{ .mode = .fatal });
+    encoder.encode(&back, text, last) catch return -2;
+    if (!xenoglyph.encoding.asciiCompatible(e)) return -3;
+    return @intCast(xenoglyph.encoding.name(e).len + back.buffered().len);
 }
 
 export fn xenoglyphCollation(a: [*]const u8, a_len: usize, b: [*]const u8, b_len: usize, out: [*]u8, out_len: usize) isize {
@@ -124,4 +220,16 @@ export fn xenoglyphSecurity(a: [*]const u8, a_len: usize, b: [*]const u8, b_len:
     const level = security.restrictionLevel(b[0..b_len]);
     const confusable: isize = if (class) |c| @as(isize, @backingInt(c)) + 1 else 0;
     return confusable * 1000 + @as(isize, @as(u8, @bitCast(failed))) * 10 + @as(isize, @backingInt(level));
+}
+
+export fn xenoglyphSkeleton(text: [*]const u8, len: usize, levels: [*]xenoglyph.bidi.Level, scratch: [*]xenoglyph.bidi.Scratch, runs: [*]xenoglyph.bidi.Run, out: [*]u8, out_len: usize) isize {
+    const security = xenoglyph.security;
+    const bytes = text[0..len];
+    var w: std.Io.Writer = .fixed(out[0..out_len]);
+    // As the text is shown, which is where the caller's buffers are used.
+    security.skeleton(&w, bytes, .{ .direction = .first_strong }, .{ .levels = levels[0..len], .scratch = scratch[0..len], .runs = runs[0..len] }) catch return -1;
+    if (security.resolvedScripts(bytes).isEmpty()) return -2;
+    if (len > 0 and security.identifierStatus(text[0]) == .restricted) return -3;
+    if (len > 0 and security.identifierType(text[0]).obsolete) return -4;
+    return @intCast(w.buffered().len);
 }
