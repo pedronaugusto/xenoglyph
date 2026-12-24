@@ -340,8 +340,9 @@ punctuation between words. The rules that look past the boundary they decide
 (WB6, WB7b, WB12, and SB8, which can look far ahead for a lowercase letter)
 read ahead at most to the next character that decides them, and SB8's answer
 is kept for every position it covers, so every pass is linear in the text.
-For each pair of word classes, whether the answer can depend on more context
-is worked out at compile time; most pairs are a table read.
+For each pair of word classes a table in `word.zig` holds the answer, or that it
+depends on more context, and the suite asks the rules every entry again; most
+pairs are a table read.
 
 The default rules do not keep every word and sentence boundary on a cluster
 boundary: a word boundary falls inside a cluster after a Prepend (`U+0600`), before
@@ -393,12 +394,12 @@ Every offset is a byte offset into the caller's text, the offsets `lines`
 gives its breaks at and `graphemes` its clusters, so an engine keeps one set.
 Nothing is allocated: the caller gives `Buffers`, a level and a 4-byte
 `Scratch` slot for each byte of the paragraph (a paragraph of up to 16 MiB).
-The algorithm runs on one representation, a slot per byte holding each code
-point's class at its first byte, the bytes after it skipped as X9 skips what it
-removes. An isolate initiator is linked to its matching PDI through the slots,
-and an opening bracket to its closing one, so an isolating run sequence is
-followed from one level run to the next without being built, and no rule is
-quadratic in the paragraph. The same rules run on a list of classes
+The algorithm runs on one representation, a slot per byte in which a run of code
+points of one class is one unit: its first byte holds the class, and the bytes
+after it are skipped as X9 skips what it removes. An isolate initiator is linked
+to its matching PDI through the slots, and an opening bracket to its closing
+one, so an isolating run sequence is followed from one level run to the next
+without being built, and no rule is quadratic in the paragraph. The same rules run on a list of classes
 (`resolveClasses`, `reorderClasses`), which is how BidiTest.txt states its
 cases.
 
@@ -506,7 +507,8 @@ segment of the text's NFC so that canonically equivalent texts get one answer
 (`u` with U+0308 passes if both are allowed or `ü` is). `check(text, allowed)`
 runs every check and returns `security.Failures` by name: a code point outside
 the profile, a level past `allowed`, mixed decimal number systems (§5.3), a
-nonspacing mark repeated in one run or more than four in a row (§5.4), and
+nonspacing or enclosing mark repeated in one run or more than four in a row
+(§5.4), and
 U+0307 over a letter its dot hides in (ICU's hidden overlay), which `I` is not:
 with U+0307 it is `İ`.
 `identifierStatus(cp)` and `identifierType(cp)` are the two properties.
@@ -666,11 +668,17 @@ The UCD files are in the repository and outside what the package ships.
 | Emoji properties | 3,944 |
 | Collation: each code point's element or run, the expansions, contractions | 209,220 |
 | Security: prototypes, Identifier_Type, the decimal systems' zeros | 145,540 |
-| Encoding Standard: single-byte tables and the multi-byte indexes by pointer (decoding) | 197,508 |
-| Encoding Standard: code point to pointer tries and lists (encoding) | 237,620 |
+| IDNA: each code point's record, the mapped code points and their mappings | 95,216 |
+| Bidi: the paired brackets and mirroring glyphs | 5,584 |
+| Encoding Standard: single-byte tables and the multi-byte indexes by pointer (decoding) | 183,260 |
+| Encoding Standard: code point to pointer tries and lists (encoding) | 237,684 |
 
 A program links only the tables it reads: segmenting and measuring graphemes
-costs the first, 34 KB.
+costs the first, 34 KB, and the state machine compiled from it. Decoding a
+single-byte encoding also reads a table of its bytes' UTF-8 made at compile time,
+1 KB an encoding, and encoding to one a table made from its decoding table.
+The sets of code points behind the `Ranges` calls, the property names and the
+folding orbits are lists of their own, linked by the calls that read them.
 
 ## API
 
@@ -697,6 +705,7 @@ that writes takes its `*std.Io.Writer` first.
 | `case.write(writer, mapping, text, options)`, `case.Iterator(mapping)` | Lowercase, uppercase, titlecase or full case folding of a text |
 | `case.equal(match, a, b, options)` | Whether two texts match caselessly: default, canonical or identifier caseless match |
 | `case.simpleLower`, `simpleUpper`, `simpleTitle`, `simpleFold` | The simple, one-to-one mappings of a code point |
+| `case.simpleFoldOrbit(cp)`, `case.nextFolding(cp)` | Every code point that folds with one; the next that folds with another, to close a set of code points under folding |
 | `width.string(text, options)` | A string's terminal columns, as `Columns` |
 | `width.cluster(bytes, options)` | One cluster's columns, 0 to 2 |
 | `width.codepoint(cp, options)` | One code point's columns, 0 to 2 |
@@ -705,6 +714,9 @@ that writes takes its `*std.Io.Writer` first.
 | `graphemeBreak`, `indicConjunctBreak`, `wordBreak`, `sentenceBreak`, `lineBreak` | The break classes of UAX #29 and UAX #14 |
 | `emoji(cp)` | Emoji, Emoji_Presentation, Emoji_Modifier, Emoji_Modifier_Base, Emoji_Component, Extended_Pictographic, and whether it has emoji variation sequences |
 | `core(cp)` | The binary properties of DerivedCoreProperties.txt: Alphabetic, Lowercase, Uppercase, Cased, Case_Ignorable, the Changes_When properties, ID_Start, ID_Continue, XID_Start, XID_Continue, Default_Ignorable_Code_Point, Grapheme_Base, Grapheme_Extend, Math |
+| `properties.generalCategoryRanges(gc)`, `generalCategoryGroupRanges`, `scriptRanges`, `scriptExtensionRanges`, `graphemeBreakRanges`, `wordBreakRanges`, `sentenceBreakRanges` | Every code point with a value, as sorted ranges |
+| `properties.binaryRanges(property)`, `coreRanges`, `whiteSpaceRanges` | Every code point with a binary property: those of PropList.txt, DerivedCoreProperties.txt, emoji-data.txt and DerivedNormalizationProps.txt, and Bidi_Mirrored |
+| `properties.propertyNamed(name, match)`, `binaryNamed`, `scriptNamed`, `generalCategoryNamed`, `graphemeBreakNamed`, `wordBreakNamed`, `sentenceBreakNamed` | The property or value a UCD name or alias names, exactly or loosely (UAX #44's LM3) |
 | `idna.toAscii(writer, name, options)`, `idna.toUnicode` | A domain name for DNS or for showing (UTS #46), and what failed |
 | `idna.check2008(name)`, `idna.status2008(cp)` | Whether a name is valid IDNA2008 as written, and what failed; a code point's derived property (RFC 5892) |
 | `punycode.encode(writer, code_points)`, `punycode.decode(text, out)` | Punycode (RFC 3492) |
@@ -714,7 +726,7 @@ that writes takes its `*std.Io.Writer` first.
 | `Line.runs`, `Line.visual()` | The line's runs, left to right; its code points' offsets in display order |
 | `bidi.mirror(cp)`, `bidi.pairedBracket(cp)` | Bidi_Mirroring_Glyph; Bidi_Paired_Bracket and its type |
 | `bidi.resolveClasses`, `bidi.reorderClasses` | The same algorithm on classes alone |
-| `encoding.forLabel(label)`, `encoding.name(e)` | The encoding a label names; its name in the standard |
+| `encoding.forLabel(label)`, `encoding.labels()`, `encoding.name(e)` | The encoding a label names; every label with its encoding; an encoding's name in the standard |
 | `encoding.decode(writer, e, bytes, options)`, `encoding.Decoder` | Bytes in an encoding to UTF-8, whole or in pieces; replacement or fatal errors, BOM sniffing |
 | `encoding.encode(writer, e, text, options)`, `encoding.Encoder` | UTF-8 to an encoding, whole or in pieces; HTML references or fatal errors for what it lacks |
 | `encoding.outputEncoding(e)`, `encoding.asciiCompatible(e)` | The encoding a form or URL is encoded in; whether ASCII is itself in it |
@@ -728,6 +740,7 @@ that writes takes its `*std.Io.Writer` first.
 | `case.softDotted(cp)` | Soft_Dotted |
 | `utf8.wellFormed(bytes)` | How many bytes a string starts with that are well-formed UTF-8 |
 | `utf8.decode`, `utf8.Iterator` | Code points of any bytes, ill-formed subparts as U+FFFD |
+| `utf8.printableAscii(bytes)` | Whether a string is all printable ASCII |
 | `utf8.encode(writer, iterator)` | Writes the code points an iterator gives as UTF-8 |
 
 Each enumerated value is named for the UCD's long name in snake case
@@ -743,8 +756,8 @@ property's default, as an unassigned code point does.
 - No shaping or rendering: widths are the cells a monospace terminal gives
   text, not glyph metrics, and `bidi` orders runs for a shaper without
   applying L3 (combining marks), which shapers do.
-- No Grapheme_Link (deprecated), and no PropList properties beyond what the
-  segmentation rules derive from.
+- No Composition_Exclusion (Full_Composition_Exclusion is there) and no Unihan
+  properties.
 - No collation tailorings (CLDR's per-language orders) and no backwards
   secondary (French accents, a tailoring's setting), no locale data beyond the
   Lithuanian and Turkic casings, and no identifier
@@ -753,14 +766,15 @@ property's default, as an unassigned code point does.
 - No compatibility caseless match (D146): identifier caseless match covers
   loose matching of compatibility characters.
 - No Transitional Processing for domain names (UTS #46 deprecates it), and no
-  CONTEXTO rules (optional for clients).
+  ContextO rules in `idna.toAscii` and `idna.toUnicode`, which UTS #46 does not
+  ask for; `idna.check2008` has them.
 - No whole-script confusable test of a single string (§4.1), which ICU's
   spoof checker dropped too, and no CLDR exemplar characters (§5.4).
 
 ## Platforms
 
 Every call works on every target Zig supports, with the same results, and
-needs no operating system or allocator: `zig build check-freestanding` builds
+needs no operating system or allocator: `bay check-freestanding` builds
 them all for wasm32-freestanding.
 
 ## Built with
@@ -803,9 +817,9 @@ and components is 2 columns. All 6,396 test lines of IdnaTestV2.txt pass, toUnic
 and toASCII with Nontransitional Processing and every check on (a line that
 expects a failure is checked for one, as the file allows). The IDNA2008 derived
 properties equal IANA's table (for Unicode 12.0.0, its newest) at every one of
-the code points it assigns a value, and `check2008` answers all 50 of
-JSON-Schema-Test-Suite 23.2.0's idn-hostname cases as they expect. BidiTest.txt passes
-every case at every paragraph direction its bits name (levels after L1 and the
+the code points it assigns a value, and `check2008` answers the 50 of
+JSON-Schema-Test-Suite 23.2.0's idn-hostname cases that are strings as they
+expect. BidiTest.txt passes every case at every paragraph direction its bits name (levels after L1 and the
 visual order), and all of BidiCharacterTest.txt: paragraph level, levels and
 visual order, through `Paragraph.resolve`, `line` and `visual`. The bracket and
 mirroring lists are BidiBrackets.txt and BidiMirroring.txt, and no other code
@@ -815,8 +829,9 @@ bytes) resolves with every byte at a level, a code point's bytes at one, runs
 covering each paragraph, and each code point once in a line's visual order.
 
 CLDR's root collation tests pass in full: every line of
-CollationTest_CLDR_NON_IGNORABLE.txt and CollationTest_CLDR_SHIFTED.txt (210,000
-each, but the 30 with a lone surrogate, which UTF-8 cannot hold) sorts after the
+CollationTest_CLDR_NON_IGNORABLE_SHORT.txt and
+CollationTest_CLDR_SHIFTED_SHORT.txt (210,186 each, but the 30 with a lone
+surrogate, which UTF-8 cannot hold) sorts after the
 one before it by `compare`, and their sort keys in the same order. On generated
 text dense in contractions, accents, digits, punctuation, ignorables and
 implicit weights, sort keys order as `compare` does under every combination of
@@ -910,15 +925,19 @@ refuses or decodes any bytes; a domain name toASCII accepts is ASCII, processes
 to itself and shows with no failure, under both option sets. They run on seeded
 inputs in every `bay test`, and under `bay test --fuzz` they search further.
 Nothing here can allocate: no call takes an allocator. The source checks gate
-glint's aegis rules A001 to A004: no raw arithmetic or cast on a domain value
-outside an explicit `.raw()` boundary.
+glint's aegis rules: a domain value's inside is not touched (A001), its `.raw()`
+is not given straight to plain arithmetic (A004), and std's own forms of what
+aegis checks are not used.
 
 `bay bench` times segmentation, line breaking, width, normalization and case
 mapping over 64 KiB texts of ASCII, accented
-Latin, CJK, Devanagari, emoji and a mix, bidi over 16 KiB paragraphs, and every
-encoding's decoder and encoder over 16 KiB of text in the language it is for
-(`bench/texts`), in ReleaseFast. Run from `zig-out/bench`, `segment`, `width`,
-`transform`, `bidi` and `encoding` print shakedown's JSON lines. `bay test`
+Latin, CJK, Devanagari, emoji and a mix, bidi over 16 KiB paragraphs, sixteen
+encodings' decoders and encoders over 16 KiB of text in the language each is for
+(`bench/texts`), sorting and sort keys over 1,024 names in six languages, and
+skeletons, confusables, restriction levels and checks over 1,024 identifiers in
+four scripts, in ReleaseFast. Run from `zig-out/bench`, `segment`, `width`,
+`transform`, `bidi`, `encoding`, `collation` and `security` print shakedown's
+JSON lines. `bay test`
 runs each row once with `--smoke`; CI times nothing.
 
 ## Licence
