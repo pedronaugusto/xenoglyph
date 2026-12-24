@@ -266,7 +266,9 @@ pub const Options = struct {
 /// is read only where display order differs from logical order: for
 /// `.rtl`, and for `.ltr` and `.first_strong` when the text holds a
 /// right-to-left letter, an Arabic number or a directional format. A
-/// `.logical` skeleton never reads it.
+/// `.logical` skeleton never reads it. A paragraph longer than
+/// `bidi.max_paragraph` bytes is shown as several, each as many whole code
+/// points as fit in that.
 pub const Buffers = struct {
     levels: []bidi.Level = &.{},
     scratch: []bidi.Scratch = &.{},
@@ -297,7 +299,7 @@ pub const Skeleton = struct {
         if (options.direction != .rtl and utf8.printableAscii(text)) return .{ .steps = .{ .ascii = .{ .text = text } } };
         var display: Display = .{ .text = text, .runs = &.{} };
         if (options.direction == .rtl or (options.direction != .logical and reorders(text))) {
-            display.runs = visualRuns(text, options.direction, buffers);
+            display.runs = visualRuns(text, options.direction, buffers, bidi.max_paragraph);
             display.enter();
         }
         return .{ .steps = .{ .full = .{ .source = .init(display) } } };
@@ -364,8 +366,9 @@ fn reorders(text: []const u8) bool {
 }
 
 /// The runs of `text` in visual order, each paragraph shown as one line
-/// (UAX #9 up to L2), in `buffers.runs`.
-fn visualRuns(text: []const u8, direction: Direction, buffers: Buffers) []const bidi.Run {
+/// (UAX #9 up to L2), in `buffers.runs`. One longer than `most` bytes, at
+/// least a code point's four, is cut into paragraphs that are not.
+fn visualRuns(text: []const u8, direction: Direction, buffers: Buffers, most: usize) []const bidi.Run {
     aegis.assert.invariant(buffers.levels.len >= text.len and buffers.scratch.len >= text.len and buffers.runs.len >= text.len, "a skeleton in display order has buffers as long as its text");
     const options: bidi.Options = .{ .direction = switch (direction) {
         .ltr => .ltr,
@@ -375,7 +378,10 @@ fn visualRuns(text: []const u8, direction: Direction, buffers: Buffers) []const 
     var used: usize = 0;
     var start: Bytes = .fromRaw(0);
     while (start.compare(.fromRaw(text.len)) == .lt) {
-        const p = bidi.Paragraph.resolve(text, start, options, .{ .levels = buffers.levels, .scratch = buffers.scratch });
+        const from = start.raw();
+        // The code point that holds the first byte past the most starts the next.
+        const end = if (text.len - from <= most) text.len else records.codePointStart(text, from + most + 1);
+        const p = bidi.Paragraph.resolve(text[0..end], start, options, .{ .levels = buffers.levels, .scratch = buffers.scratch });
         used += p.line(p.span, buffers.runs[used..]).runs.len;
         start = p.span.end;
     }
@@ -756,6 +762,27 @@ fn dotted(cp: u21) bool {
         'i', 'j', 'l', 0x131, 0x237 => true,
         else => case.softDotted(cp),
     };
+}
+
+test "a paragraph past the longest is shown as several, cut between code points" {
+    // Alef, bet and gimel, two bytes each, then a separator and dalet.
+    const text = "\u{5d0}\u{5d1}\u{5d2}\n\u{5d3}";
+    var levels: [text.len]bidi.Level = undefined;
+    var scratch: [text.len]bidi.Scratch = undefined;
+    var runs: [text.len]bidi.Run = undefined;
+    const buffers: Buffers = .{ .levels = &levels, .scratch = &scratch, .runs = &runs };
+    const shown = struct {
+        fn expect(expected: []const u21, visual: []const bidi.Run) !void {
+            var d: Display = .{ .text = text, .runs = visual };
+            d.enter();
+            for (expected) |cp| try std.testing.expectEqual(cp, d.next());
+            try std.testing.expectEqual(null, d.next());
+        }
+    };
+    try shown.expect(&.{ 0x5d2, 0x5d1, 0x5d0, '\n', 0x5d3 }, visualRuns(text, .ltr, buffers, text.len));
+    // Five bytes end inside gimel, which starts the next.
+    try shown.expect(&.{ 0x5d1, 0x5d0, 0x5d2, '\n', 0x5d3 }, visualRuns(text, .ltr, buffers, 5));
+    try shown.expect(&.{ 0x5d1, 0x5d0, 0x5d2, '\n', 0x5d3 }, visualRuns(text, .ltr, buffers, 4));
 }
 
 test "the skeleton of a long run reads it a few times for each combining class" {

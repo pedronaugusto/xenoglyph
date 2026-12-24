@@ -43,6 +43,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   written `I` and U+0307, as they do that of `İ`: the word began with a dotless `I`.
 - `collation.compare` and `collation.sortKey` under `.numeric` order numbers of any length: past 65,534 digits a longer
   number could sort before a shorter one or equal it. Sort keys of shorter numbers are the same.
+- `security.skeleton`, `security.confusable` and `security.Skeleton` take text of any length in display order: a
+  paragraph longer than `bidi.max_paragraph` bytes stopped the program, and is now shown as several.
 
 ### Changed
 
