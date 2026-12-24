@@ -1,7 +1,10 @@
-//! Unicode text handling: grapheme, word and sentence segmentation
-//! (UAX #29), terminal cell widths, and character properties, from the
-//! Unicode Character Database 18.0.0; internationalized domain names (UTS
-//! #46) and Punycode. Nothing allocates.
+//! Unicode text handling, from the Unicode Character Database 18.0.0:
+//! grapheme, word and sentence segmentation (UAX #29), line breaking (UAX
+//! #14), normalization (UAX #15), case, bidirectional text (UAX #9), collation
+//! in CLDR's root order (UTS #10), the security mechanisms of UTS #39,
+//! terminal cell widths and character properties; internationalized domain
+//! names (UTS #46, IDNA2008) and Punycode; and the WHATWG Encoding Standard's
+//! encodings. Nothing allocates.
 const std = @import("std");
 const domains = @import("domains.zig");
 

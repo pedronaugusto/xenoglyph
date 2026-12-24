@@ -660,10 +660,10 @@ pub const Failures = packed struct(u8) {
     restriction_level: bool = false,
     /// Decimal digits of more than one system (§5.3).
     mixed_numbers: bool = false,
-    /// A nonspacing mark twice in one run of them, in NFD (§5.4; ICU's
-    /// `INVISIBLE`).
+    /// A nonspacing or enclosing mark twice in one run of them, in NFD
+    /// (§5.4; ICU's `INVISIBLE`, which counts nonspacing ones alone).
     repeated_mark: bool = false,
-    /// More than four nonspacing marks in a row, in NFD (§5.4).
+    /// More than four of them in a row, in NFD (§5.4).
     long_mark_run: bool = false,
     /// U+0307 COMBINING DOT ABOVE over a letter with a dot or a stem it
     /// hides in, as `i` or `l` (ICU's `HIDDEN_OVERLAY`). `İ` is a letter of

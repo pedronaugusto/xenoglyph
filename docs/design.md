@@ -11,8 +11,9 @@ part does; this page holds how it is built and why. Change it with the code.
 - Every call builds for wasm32-freestanding.
 - One set of offsets: positions are byte offsets into the caller's UTF-8 (`Bytes`, an aegis domain) and ranges are
   `Span`s, so clusters, line breaks, bidi levels and words index the same text the same way.
-- One table format. `tools/generate.zig` (and `tools/collation.zig`) write every table in `src/data/` from the files in
-  `ucd/` as tries or sorted lists, and `bay test` fails unless regenerating reproduces them byte for byte.
+- One table format. `tools/generate.zig`, with a file beside it for each part that has tables of its own (`bidi.zig`,
+  `collation.zig`, `encoding.zig`, `idna.zig`, `mappings.zig`, `security.zig`), writes every table in `src/data/` from
+  the files in `ucd/` as tries or sorted lists, and `bay test` fails unless regenerating reproduces them byte for byte.
 - Each algorithm runs its standard's own conformance files in full, and where a reference implementation exists
   (ICU4C, encoding_rs) its outputs are checked in as digests the suite rebuilds and compares, never as vendored
   results. A difference that is the reference's own choice is written down beside the harness, not copied.
@@ -76,8 +77,8 @@ buffers; `sortKey(writer, text, options)` writes bytes that compare as the strin
 `skeleton(writer, text, options, buffers)` with a `Direction` (`.ltr`, the standard's skeleton; `.rtl`;
 `.first_strong`; `.logical`, the internal skeleton), `confusable(a, b, ...)` → single, mixed or whole-script,
 `resolvedScripts`, `restrictionLevel`, `identifierStatus`/`identifierType`, and `check(text, allowed)` → `Failures`
-by name. `check` runs every check in one pass and the caller reads the ones it wants, rather than choosing checks by
-flags.
+by name. One call of `check` runs every check, each in a pass of its own, and the caller reads the ones it wants,
+rather than choosing checks by flags.
 
 - The skeleton is four iterator steps (display order, decompose and order, drop default ignorables and map, order
   again), allocating nothing; display order uses `bidi` only where it can differ from logical order.

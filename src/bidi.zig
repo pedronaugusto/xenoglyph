@@ -6,8 +6,9 @@
 //! a paragraph.
 //!
 //! The rules run in order, as UAX #9 states them, over one representation:
-//! a slot per byte, each code point's class at its first byte and its other
-//! bytes skipped as rule X9 skips the characters it removes. Matched isolates
+//! a slot per byte, in which a run of code points of one class is one unit,
+//! the class at its first byte and the bytes after it skipped as rule X9
+//! skips the characters it removes. Matched isolates
 //! and paired brackets are linked through the slots, so an isolating run
 //! sequence is followed without building it, and nothing is quadratic.
 const std = @import("std");
