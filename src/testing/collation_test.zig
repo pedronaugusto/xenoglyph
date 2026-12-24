@@ -74,13 +74,18 @@ fn interopStrings(gpa: std.mem.Allocator, seed: u64, count: usize, alphabet: []c
     const strings = try gpa.alloc([]const u8, count);
     for (strings) |*s| {
         var text: std.ArrayList(u8) = .empty;
-        for (0..splitmix(&state) % 11) |_| {
+        for (0..below(&state, 11)) |_| {
             var b: [4]u8 = undefined;
-            try text.appendSlice(gpa, b[0..try std.unicode.utf8Encode(alphabet[splitmix(&state) % alphabet.len], &b)]);
+            try text.appendSlice(gpa, b[0..try std.unicode.utf8Encode(alphabet[below(&state, alphabet.len)], &b)]);
         }
         s.* = try text.toOwnedSlice(gpa);
     }
     return strings;
+}
+
+/// The next number, under `n`.
+fn below(state: *u64, n: usize) usize {
+    return @intCast(splitmix(state) % n);
 }
 
 fn splitmix(state: *u64) u64 {

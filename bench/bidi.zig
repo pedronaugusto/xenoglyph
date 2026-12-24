@@ -34,7 +34,7 @@ const Context = struct {
     fn resolve(comptime k: usize) fn (*Context, u64) WorkloadError!void {
         return struct {
             fn run(c: *Context, units: u64) WorkloadError!void {
-                for (0..units) |_| {
+                for (0..@intCast(units)) |_| {
                     const p: bidi.Paragraph = .resolve(c.texts[k], .fromRaw(0), .{}, .{ .levels = c.levels, .scratch = c.scratch });
                     c.count += p.level;
                     std.mem.doNotOptimizeAway(c.count);
@@ -46,7 +46,7 @@ const Context = struct {
     fn lines(comptime k: usize) fn (*Context, u64) WorkloadError!void {
         return struct {
             fn run(c: *Context, units: u64) WorkloadError!void {
-                for (0..units) |_| {
+                for (0..@intCast(units)) |_| {
                     const p: bidi.Paragraph = .resolve(c.texts[k], .fromRaw(0), .{}, .{ .levels = c.levels, .scratch = c.scratch });
                     var start: usize = 0;
                     for (c.breaks[k]) |end| {

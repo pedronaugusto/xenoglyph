@@ -37,7 +37,7 @@ const Context = struct {
     fn skeletons(comptime k: usize, comptime direction: security.Direction) fn (*Context, u64) WorkloadError!void {
         return struct {
             fn run(c: *Context, units: u64) WorkloadError!void {
-                for (0..units) |_| for (c.names[k]) |name| {
+                for (0..@intCast(units)) |_| for (c.names[k]) |name| {
                     var w: std.Io.Writer = .fixed(c.out);
                     try security.skeleton(&w, name, .{ .direction = direction }, c.buffers[0]);
                     c.total += w.end;
@@ -51,7 +51,7 @@ const Context = struct {
         return struct {
             fn run(c: *Context, units: u64) WorkloadError!void {
                 const list = c.names[k];
-                for (0..units) |_| for (list, 0..) |name, i| {
+                for (0..@intCast(units)) |_| for (list, 0..) |name, i| {
                     c.total += @intFromBool(security.confusable(name, list[(i + 1) % list.len], .{}, c.buffers) != null);
                     std.mem.doNotOptimizeAway(c.total);
                 };
@@ -62,7 +62,7 @@ const Context = struct {
     fn confusableTwins(comptime k: usize) fn (*Context, u64) WorkloadError!void {
         return struct {
             fn run(c: *Context, units: u64) WorkloadError!void {
-                for (0..units) |_| for (c.twins[k]) |twin| {
+                for (0..@intCast(units)) |_| for (c.twins[k]) |twin| {
                     c.total += @intFromBool(security.confusable(twin[0], twin[1], .{}, c.buffers) != null);
                     std.mem.doNotOptimizeAway(c.total);
                 };
@@ -73,7 +73,7 @@ const Context = struct {
     fn levels(comptime k: usize) fn (*Context, u64) WorkloadError!void {
         return struct {
             fn run(c: *Context, units: u64) WorkloadError!void {
-                for (0..units) |_| for (c.names[k]) |name| {
+                for (0..@intCast(units)) |_| for (c.names[k]) |name| {
                     c.total += @backingInt(security.restrictionLevel(name));
                     std.mem.doNotOptimizeAway(c.total);
                 };
@@ -84,7 +84,7 @@ const Context = struct {
     fn checks(comptime k: usize) fn (*Context, u64) WorkloadError!void {
         return struct {
             fn run(c: *Context, units: u64) WorkloadError!void {
-                for (0..units) |_| for (c.names[k]) |name| {
+                for (0..@intCast(units)) |_| for (c.names[k]) |name| {
                     c.total += @as(u8, @bitCast(security.check(name, .highly_restrictive)));
                     std.mem.doNotOptimizeAway(c.total);
                 };

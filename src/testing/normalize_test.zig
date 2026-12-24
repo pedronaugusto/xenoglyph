@@ -341,6 +341,11 @@ test "every primary composite is a starter" {
     for (@import("../data.zig").normalization.pair_composites) |cp| try std.testing.expectEqual(@as(u8, 0), normalize.combiningClass(cp));
 }
 
+/// The next number, under `n`.
+fn below(state: *u64, n: usize) usize {
+    return @intCast(splitmix(state) % n);
+}
+
 fn splitmix(state: *u64) u64 {
     state.* +%= 0x9e3779b97f4a7c15;
     var z = state.*;
@@ -389,7 +394,7 @@ test "toNFKC_Simple_Casefold of code points and strings is ICU4C's nfkc_scf norm
             for (0..count) |_| {
                 var text: [32]u8 = undefined;
                 var len: usize = 0;
-                for (0..splitmix(&state) % 9) |_| len += try std.unicode.utf8Encode(alphabet.items[splitmix(&state) % alphabet.items.len], text[len..]);
+                for (0..below(&state, 9)) |_| len += try std.unicode.utf8Encode(alphabet.items[below(&state, alphabet.items.len)], text[len..]);
                 try hashSimpleCasefold(&hash, text[0..len]);
             }
         } else {

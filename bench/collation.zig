@@ -46,7 +46,7 @@ const Context = struct {
             }
 
             fn run(c: *Context, units: u64) WorkloadError!void {
-                for (0..units) |_| {
+                for (0..@intCast(units)) |_| {
                     @memcpy(c.work, c.list[k]);
                     std.mem.sort([]const u8, c.work, {}, less);
                     c.total += c.work[0].len;
@@ -59,7 +59,7 @@ const Context = struct {
     fn keys(comptime k: usize) fn (*Context, u64) WorkloadError!void {
         return struct {
             fn run(c: *Context, units: u64) WorkloadError!void {
-                for (0..units) |_| for (c.list[k]) |name| {
+                for (0..@intCast(units)) |_| for (c.list[k]) |name| {
                     var w: std.Io.Writer = .fixed(c.key);
                     try collation.sortKey(&w, name, .{});
                     c.total += w.end;
@@ -70,7 +70,7 @@ const Context = struct {
     }
 
     fn lateDifference(c: *Context, units: u64) WorkloadError!void {
-        for (0..units) |_| {
+        for (0..@intCast(units)) |_| {
             c.total += @backingInt(collation.compare(c.late[0], c.late[1], .{}));
             std.mem.doNotOptimizeAway(c.total);
         }

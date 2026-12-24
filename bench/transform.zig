@@ -27,7 +27,7 @@ const Context = struct {
         return struct {
             fn run(c: *Context, units: u64) WorkloadError!void {
                 const input = if (kind) |k| c.text(k) else c.decomposed;
-                for (0..units) |_| try xenoglyph.normalize.write(&c.sink.writer, form, input);
+                for (0..@intCast(units)) |_| try xenoglyph.normalize.write(&c.sink.writer, form, input);
             }
         }.run;
     }
@@ -35,7 +35,7 @@ const Context = struct {
     fn mapped(comptime mapping: xenoglyph.case.Mapping, comptime kind: corpus.Kind) fn (*Context, u64) WorkloadError!void {
         return struct {
             fn run(c: *Context, units: u64) WorkloadError!void {
-                for (0..units) |_| try xenoglyph.case.write(&c.sink.writer, mapping, c.text(kind), .{});
+                for (0..@intCast(units)) |_| try xenoglyph.case.write(&c.sink.writer, mapping, c.text(kind), .{});
             }
         }.run;
     }
@@ -43,7 +43,7 @@ const Context = struct {
     fn caseless(comptime match: xenoglyph.case.Match) fn (*Context, u64) WorkloadError!void {
         return struct {
             fn run(c: *Context, units: u64) WorkloadError!void {
-                for (0..units) |_| std.mem.doNotOptimizeAway(xenoglyph.case.equal(match, c.cased[0], c.cased[1], .{}));
+                for (0..@intCast(units)) |_| std.mem.doNotOptimizeAway(xenoglyph.case.equal(match, c.cased[0], c.cased[1], .{}));
             }
         }.run;
     }

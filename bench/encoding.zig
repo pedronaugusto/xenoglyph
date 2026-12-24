@@ -53,7 +53,7 @@ const Context = struct {
     fn decode(comptime n: usize) fn (*Context, u64) WorkloadError!void {
         return struct {
             fn run(c: *Context, units: u64) WorkloadError!void {
-                for (0..units) |_| {
+                for (0..@intCast(units)) |_| {
                     var w: std.Io.Writer = .fixed(c.out);
                     _ = try encoding.decode(&w, cases[n][1], c.bytes[n], .{ .bom = .none });
                     c.total += w.end;
@@ -66,7 +66,7 @@ const Context = struct {
     fn encode(comptime n: usize) fn (*Context, u64) WorkloadError!void {
         return struct {
             fn run(c: *Context, units: u64) WorkloadError!void {
-                for (0..units) |_| {
+                for (0..@intCast(units)) |_| {
                     var w: std.Io.Writer = .fixed(c.out);
                     try encoding.encode(&w, cases[n][1], c.text[cases[n][0]], .{});
                     c.total += w.end;

@@ -253,6 +253,11 @@ test "the step that maps to prototypes holds the step before it once" {
     try std.testing.expect(@sizeOf(security.Mapped) < 2 * @sizeOf(@FieldType(security.Mapped, "inner")));
 }
 
+/// The next number, under `n`.
+fn below(state: *u64, n: usize) usize {
+    return @intCast(splitmix(state) % n);
+}
+
 fn splitmix(state: *u64) u64 {
     state.* +%= 0x9e3779b97f4a7c15;
     var z = state.*;
@@ -290,10 +295,10 @@ fn pairs(gpa: std.mem.Allocator, seed: u64, count: usize, groups: []const []cons
     for (0..count) |_| {
         a.clearRetainingCapacity();
         b.clearRetainingCapacity();
-        for (0..1 + splitmix(&state) % 8) |_| {
-            const g = groups[splitmix(&state) % groups.len];
-            try appendCodePoint(gpa, &a, g[splitmix(&state) % g.len]);
-            try appendCodePoint(gpa, &b, g[splitmix(&state) % g.len]);
+        for (0..1 + below(&state, 8)) |_| {
+            const g = groups[below(&state, groups.len)];
+            try appendCodePoint(gpa, &a, g[below(&state, g.len)]);
+            try appendCodePoint(gpa, &b, g[below(&state, g.len)]);
         }
         try hashSkeleton(gpa, &kinds.logical, a.items, .logical);
         try hashSkeleton(gpa, &kinds.ltr, a.items, .ltr);

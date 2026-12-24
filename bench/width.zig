@@ -15,7 +15,7 @@ const Context = struct {
     fn string(comptime kind: corpus.Kind, comptime options: xenoglyph.width.Options) fn (*Context, u64) WorkloadError!void {
         return struct {
             fn run(c: *Context, units: u64) WorkloadError!void {
-                for (0..units) |_| {
+                for (0..@intCast(units)) |_| {
                     std.mem.doNotOptimizeAway(xenoglyph.width.string(c.texts[@backingInt(kind)], options));
                 }
             }
@@ -27,7 +27,7 @@ const Context = struct {
     fn clusters(comptime kind: corpus.Kind) fn (*Context, u64) WorkloadError!void {
         return struct {
             fn run(c: *Context, units: u64) WorkloadError!void {
-                for (0..units) |_| {
+                for (0..@intCast(units)) |_| {
                     var it: xenoglyph.grapheme.Iterator(.{ .modifiers = .after_base }) = .init(c.texts[@backingInt(kind)]);
                     while (it.next()) |g| std.mem.doNotOptimizeAway(xenoglyph.width.cluster(g, .{}));
                 }

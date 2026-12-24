@@ -20,7 +20,7 @@ const Context = struct {
     fn graphemes(comptime kind: corpus.Kind) fn (*Context, u64) WorkloadError!void {
         return struct {
             fn run(c: *Context, units: u64) WorkloadError!void {
-                for (0..units) |_| {
+                for (0..@intCast(units)) |_| {
                     var it = xenoglyph.graphemes(c.text(kind));
                     while (it.nextSpan()) |_| c.count += 1;
                     std.mem.doNotOptimizeAway(c.count);
@@ -32,7 +32,7 @@ const Context = struct {
     fn graphemesBackward(comptime kind: corpus.Kind) fn (*Context, u64) WorkloadError!void {
         return struct {
             fn run(c: *Context, units: u64) WorkloadError!void {
-                for (0..units) |_| {
+                for (0..@intCast(units)) |_| {
                     const input = c.text(kind);
                     var it: xenoglyph.grapheme.Iterator(.{}) = .initAt(input, .fromRaw(input.len));
                     while (it.prevSpan()) |_| c.count += 1;
@@ -45,7 +45,7 @@ const Context = struct {
     fn words(comptime kind: corpus.Kind) fn (*Context, u64) WorkloadError!void {
         return struct {
             fn run(c: *Context, units: u64) WorkloadError!void {
-                for (0..units) |_| {
+                for (0..@intCast(units)) |_| {
                     var it = xenoglyph.words(c.text(kind));
                     while (it.nextSpan()) |_| c.count += 1;
                     std.mem.doNotOptimizeAway(c.count);
@@ -57,7 +57,7 @@ const Context = struct {
     fn lines(comptime kind: corpus.Kind) fn (*Context, u64) WorkloadError!void {
         return struct {
             fn run(c: *Context, units: u64) WorkloadError!void {
-                for (0..units) |_| {
+                for (0..@intCast(units)) |_| {
                     var it = xenoglyph.lines(c.text(kind));
                     while (it.nextBreak()) |b| c.count += 1 + @as(usize, @intFromBool(b.mandatory));
                     std.mem.doNotOptimizeAway(c.count);
@@ -69,7 +69,7 @@ const Context = struct {
     fn sentences(comptime kind: corpus.Kind) fn (*Context, u64) WorkloadError!void {
         return struct {
             fn run(c: *Context, units: u64) WorkloadError!void {
-                for (0..units) |_| {
+                for (0..@intCast(units)) |_| {
                     var it = xenoglyph.sentences(c.text(kind));
                     while (it.nextSpan()) |_| c.count += 1;
                     std.mem.doNotOptimizeAway(c.count);
