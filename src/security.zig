@@ -660,7 +660,8 @@ pub const Failures = packed struct(u8) {
     /// More than four nonspacing marks in a row, in NFD (§5.4).
     long_mark_run: bool = false,
     /// U+0307 COMBINING DOT ABOVE over a letter with a dot or a stem it
-    /// hides in, as `i` or `l` (ICU's `HIDDEN_OVERLAY`).
+    /// hides in, as `i` or `l` (ICU's `HIDDEN_OVERLAY`). `İ` is a letter of
+    /// its own, its dot in sight, and `I` with U+0307 is the same text.
     hidden_overlay: bool = false,
     _: u2 = 0,
 
@@ -740,12 +741,14 @@ fn marks(text: []const u8, f: *Failures) void {
 }
 
 /// A letter U+0307 would hide in: `i`, `j`, `l`, dotless `ı` and `ȷ`, a
-/// Soft_Dotted letter, or one whose prototype ends in one of these.
+/// Soft_Dotted letter, or one whose prototype ends in one of these. A letter
+/// U+0307 composes with is none, as `I`, whose prototype is `l`: the two are
+/// one letter whose dot is part of it, `İ`.
 fn dotLead(cp: u21) bool {
     if (dotted(cp)) return true;
     const p: Prototype = .of(cp);
     const last = p.at(p.len - 1);
-    return last != cp and dotted(last);
+    return last != cp and dotted(last) and canonical.compose(cp, 0x307) == null;
 }
 
 fn dotted(cp: u21) bool {

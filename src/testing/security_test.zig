@@ -124,6 +124,25 @@ test "the checks find what they name" {
     try std.testing.expect(check("a\u{2100}", .unrestricted).restricted);
 }
 
+test "no letter with a dot of its own is a hidden overlay, however it is spelled" {
+    const check = security.check;
+    try std.testing.expect(!check("\u{130}stanbul", .single_script).any());
+    try std.testing.expect(!check("I\u{307}stanbul", .single_script).any());
+    // The mark between them does not compose with the dot.
+    try std.testing.expect(!check("I\u{323}\u{307}", .single_script).hidden_overlay);
+    try std.testing.expect(check("l\u{307}", .single_script).hidden_overlay);
+    // A Cyrillic letter that looks like I has no dotted form.
+    try std.testing.expect(check("\u{406}\u{307}", .single_script).hidden_overlay);
+    for (0..0x110000) |i| {
+        const cp: u21 = @intCast(i);
+        var expansion: [18]u21 = undefined;
+        if (normalize.decompose(cp, .nfd, &expansion).len == 1) continue;
+        var bytes: [4]u8 = undefined;
+        const text = bytes[0..try std.unicode.utf8Encode(cp, &bytes)];
+        try std.testing.expect(!check(text, .unrestricted).hidden_overlay);
+    }
+}
+
 test "the checks ask the identifier profile once for each code point and its decomposition" {
     const text = "identifiersinlatinab";
     var types: Count = .{ .point = "identifier_type" };

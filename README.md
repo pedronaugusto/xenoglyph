@@ -506,7 +506,8 @@ segment of the text's NFC so that canonically equivalent texts get one answer
 runs every check and returns `security.Failures` by name: a code point outside
 the profile, a level past `allowed`, mixed decimal number systems (§5.3), a
 nonspacing mark repeated in one run or more than four in a row (§5.4), and
-U+0307 over a letter its dot hides in (ICU's hidden overlay).
+U+0307 over a letter its dot hides in (ICU's hidden overlay), which `I` is not:
+with U+0307 it is `İ`.
 `identifierStatus(cp)` and `identifierType(cp)` are the two properties.
 
 The tables are generated from ucd/security: a trie from code point to its
@@ -839,7 +840,8 @@ three things ICU 78 does other than UTS #39 18.0 says: Han with Latin (ICU adds
 no Hntl to augmented script sets), enclosing marks (ICU's repeated-mark check
 counts gc=Mn alone; §5.4 says Mn or Me), and default ignorables that UAX #9's
 rule X9 removes between runs (ICU gives one the level after it, §5.2 of UAX #9
-the level before). On any text, ill-formed UTF-8 included, every skeleton is in
+the level before). They hold no `I` either, whose canonically equivalent
+spellings with a dot get one answer here. On any text, ill-formed UTF-8 included, every skeleton is in
 NFD without default ignorables, the logical one is idempotent, confusability is
 reflexive and symmetric, and a text meets its own restriction level.
 

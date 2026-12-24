@@ -37,6 +37,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `word.boundaryAfter` and `sentence.boundaryAfter` at the end of the text, of an empty one too, give that end.
 - `security.skeleton` and `security.confusable` read a run of more than 32 marks a few times for each combining class
   in it: a cost proportional to the run and its classes, as normalizing's is.
+- `security.check` finds no hidden overlay in `İ` (U+0130), nor in `I` with U+0307, the same text: any name holding the
+  Turkish letter failed.
+
 ### Changed
 
 - `collation.compare` answers for equal texts from their bytes, and reads two texts that begin alike from the last ASCII letter they share that begins no contraction, at every level. The order is the same.
