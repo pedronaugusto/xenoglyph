@@ -843,10 +843,11 @@ three things ICU 78 does other than UTS #39 18.0 says: Han with Latin (ICU adds
 no Hntl to augmented script sets), enclosing marks (ICU's repeated-mark check
 counts gc=Mn alone; §5.4 says Mn or Me), and default ignorables that UAX #9's
 rule X9 removes between runs (ICU gives one the level after it, §5.2 of UAX #9
-the level before). They hold no `I` either, whose canonically equivalent
-spellings with a dot get one answer here. On any text, ill-formed UTF-8 included, every skeleton is in
-NFD without default ignorables, the logical one is idempotent, confusability is
-reflexive and symmetric, and a text meets its own restriction level.
+the level before). They hold no `I` either: `check` gives `İ` and `I` with
+U+0307, canonically equivalent, one answer. On any text, ill-formed UTF-8
+included, every skeleton is in NFD without default ignorables, the logical one
+is idempotent, confusability is reflexive and symmetric, and a text meets its
+own restriction level.
 
 Every encoding decodes encoding_rs's test files, which are generated from the
 standard's indexes, to exactly its expected text, and encodes its expected
