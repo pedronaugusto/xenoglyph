@@ -39,6 +39,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   in it: a cost proportional to the run and its classes, as normalizing's is.
 - `security.check` finds no hidden overlay in `İ` (U+0130), nor in `I` with U+0307, the same text: any name holding the
   Turkish letter failed.
+- `case.write(.title)` and `case.Iterator(.title)` with `.language = .turkic` keep the dot of a word's first letter
+  written `I` and U+0307, as they do that of `İ`: the word began with a dotless `I`.
 
 ### Changed
 

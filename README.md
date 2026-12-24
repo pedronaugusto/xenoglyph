@@ -561,7 +561,9 @@ Lowercase, uppercase, titlecase and case folding follow chapter 3.13 of the
 Unicode Standard: full mappings (`ß` uppercases to `SS`, `ﬁ` folds to `fi`), the
 Final_Sigma context always, and SpecialCasing.txt's Lithuanian and Turkic
 tailorings when `Options.language` names them. Titlecase maps the first cased
-letter of each UAX #29 word to titlecase and everything else to lowercase.
+letter of each UAX #29 word to titlecase and everything else to lowercase; a
+dot above that letter is mapped with it, removed after a Lithuanian `i` and kept
+after a Turkic `I`, which is `İ` decomposed.
 `case.equal` is a caseless match of chapter 3.13: `.default` (D144) is
 equality after full folding; `.canonical` (D145) folds between NFDs,
 NFD(toCasefold(NFD(X))); `.identifier` (D147) is toNFKC_Casefold(NFD(X)),

@@ -23,7 +23,8 @@ pub const Mapping = enum {
     lower,
     upper,
     /// The first cased letter of each word (UAX #29 word boundaries) to
-    /// titlecase, everything else to lowercase.
+    /// titlecase, everything else to lowercase, but for a dot above that
+    /// letter where the language has a rule for it: it is mapped with it.
     title,
     /// Full case folding (CaseFolding.txt C and F), for caseless matching.
     fold,
@@ -219,8 +220,9 @@ pub fn Iterator(comptime mapping: Mapping) type {
         /// whether it has had its cased letter.
         word_end: usize = 0,
         titled: bool = false,
-        /// Private, titlecase only: the soft-dotted letter that After_Soft_Dotted
-        /// reads is the one titlecased, so a Lithuanian dot after it goes.
+        /// Private, titlecase only: the letter After_Soft_Dotted (Lithuanian)
+        /// or After_I (Turkic) reads is the one titlecased, so a dot after it
+        /// is mapped as that letter was, not lowercased.
         dot_titled: bool = false,
 
         pub fn init(bytes: []const u8, options: Options) Self {
@@ -246,12 +248,18 @@ pub fn Iterator(comptime mapping: Mapping) type {
                         it.titled = true;
                         titled_now = true;
                         it.map(.title, d.code_point, r, after);
-                    } else if (d.code_point == 0x307 and it.options.language == .lithuanian and it.behind.soft_dotted and it.dot_titled) {
-                        // The dot of a titlecased i: removed, as in uppercase.
+                    } else if (d.code_point == 0x307 and it.dot_titled) {
+                        // The dot of a Lithuanian i goes, as in uppercase; that
+                        // of a Turkic I stays, since the two are one letter, İ.
+                        if (it.options.language == .turkic) it.emit(&.{0x307});
                     } else it.map(.lower, d.code_point, r, after);
-                    if (it.options.language == .lithuanian) {
+                    if (it.options.language != .none) {
                         const class = normalize.combiningClass(d.code_point);
-                        if (class == 0 or class == 230) it.dot_titled = titled_now and r.soft_dotted;
+                        if (class == 0 or class == 230) it.dot_titled = titled_now and switch (it.options.language) {
+                            .none => false,
+                            .turkic => d.code_point == 'I',
+                            .lithuanian => r.soft_dotted,
+                        };
                     }
                 } else it.map(mapping, d.code_point, r, after);
                 if (mapping != .fold) it.behind.push(d.code_point, r, it.options.language);
@@ -558,6 +566,11 @@ test "every conditional mapping of SpecialCasing.txt in its context" {
     try expectMapped(.lower, "I", "\u{131}", tr);
     try expectMapped(.upper, "i", "\u{130}", tr);
     try expectMapped(.title, "ilk", "\u{130}lk", tr);
+    // The I titlecased keeps its dot; one lowercased after it does not.
+    try expectMapped(.title, "\u{130}stanbul", "\u{130}stanbul", tr);
+    try expectMapped(.title, "I\u{307}stanbul", "I\u{307}stanbul", tr);
+    try expectMapped(.title, "I\u{323}\u{307}x", "I\u{323}\u{307}x", tr);
+    try expectMapped(.title, "aI\u{307}", "Ai", tr);
     try expectMapped(.fold, "I\u{130}", "\u{131}i", tr);
     try expectMapped(.lower, "\u{130}", "i\u{307}", .{});
 }
