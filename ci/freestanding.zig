@@ -12,14 +12,21 @@ export fn xenoglyphWords(text: [*]const u8, len: usize) usize {
     var it = xenoglyph.words(text[0..len]);
     var n: usize = 0;
     while (it.next()) |w| n += @intFromBool(xenoglyph.word.isWordLike(w));
-    return n + xenoglyph.word.boundaryAfter(text[0..len], .fromRaw(0)).raw();
+    return n;
 }
 
 export fn xenoglyphSentences(text: [*]const u8, len: usize) usize {
     var it = xenoglyph.sentences(text[0..len]);
     var n: usize = 0;
     while (it.nextSpan()) |_| n += 1;
-    return n + xenoglyph.sentence.boundaryAfter(text[0..len], .fromRaw(0)).raw();
+    return n;
+}
+
+/// Where the longer of the text's first word and first sentence ends.
+export fn xenoglyphFirstBoundary(text: [*]const u8, len: usize) usize {
+    const word = xenoglyph.word.boundaryAfter(text[0..len], .fromRaw(0));
+    const sentence = xenoglyph.sentence.boundaryAfter(text[0..len], .fromRaw(0));
+    return (if (word.compare(sentence) == .gt) word else sentence).raw();
 }
 
 export fn xenoglyphWidth(text: [*]const u8, len: usize) usize {
@@ -90,7 +97,7 @@ export fn xenoglyphClusterColumns(cluster: [*]const u8, len: usize) usize {
 
 export fn xenoglyphUtf8(text: [*]const u8, len: usize, out: [*]u8, out_len: usize) isize {
     const bytes = text[0..len];
-    if (xenoglyph.utf8.wellFormed(bytes) == len) return @intCast(len);
+    if (xenoglyph.utf8.printableAscii(bytes) or xenoglyph.utf8.wellFormed(bytes) == len) return @intCast(len);
     if (xenoglyph.utf8.decode(bytes).code_point == xenoglyph.utf8.replacement) return -1;
     var w: std.Io.Writer = .fixed(out[0..out_len]);
     var it: xenoglyph.utf8.Iterator = .init(bytes);
