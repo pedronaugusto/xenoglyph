@@ -10,9 +10,9 @@
 //! Each table is two stages (the code point's high bits pick a block, its
 //! low bits the entry in the block) or three (the high bits pick a run of
 //! blocks first), and equal blocks are stored once. The layout is the one
-//! that makes the table smallest. A table whose
-//! values are wider than a byte stores one byte per entry indexing a list
-//! of the distinct values, when there are at most 256 of them.
+//! that makes the table smallest. A table whose values are wider than a byte
+//! stores one byte per entry indexing a list of the distinct values, when
+//! there are at most 256 of them.
 const std = @import("std");
 const aegis = @import("aegis");
 const classes = @import("classes");
