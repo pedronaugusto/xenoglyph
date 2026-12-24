@@ -280,6 +280,47 @@ test "under numeric, runs of digits order as the numbers they write, leading zer
     try shakedown.check(std.testing.allocator, {}, numbers, .{ .cases = 2000 });
 }
 
+/// `head`, then `count` of `digit`, then `tail`.
+fn longNumber(gpa: std.mem.Allocator, head: []const u8, digit: u8, count: usize, tail: []const u8) ![]const u8 {
+    const middle = try gpa.alloc(u8, count);
+    @memset(middle, digit);
+    return std.mem.concat(gpa, u8, &.{ head, middle, tail });
+}
+
+test "under numeric, numbers of any length order by their digits" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const gpa = arena.allocator();
+    // Each less than the next, on both sides of 2 to the 16 digits.
+    const ascending = [_][]const u8{
+        try longNumber(gpa, "", '9', 65_533, ""),
+        try longNumber(gpa, "", '1', 65_534, ""),
+        try longNumber(gpa, "", '9', 65_534, ""),
+        try longNumber(gpa, "1", '0', 65_534, ""),
+        try longNumber(gpa, "", '1', 65_534, "5"),
+        try longNumber(gpa, "", '1', 65_534, "05"),
+        try longNumber(gpa, "", '1', 65_534, "06"),
+        try longNumber(gpa, "", '9', 65_536, ""),
+        try longNumber(gpa, "1", '0', 65_536, ""),
+        try longNumber(gpa, "1", '0', 100_000, "x"),
+        try longNumber(gpa, "1", '0', 99_999, "1"),
+    };
+    const o: collation.Options = .{ .strength = .primary, .numeric = true };
+    var previous: ?[]const u8 = null;
+    for (ascending, 0..) |text, i| {
+        var key: std.Io.Writer.Allocating = .init(gpa);
+        try collation.sortKey(&key.writer, text, o);
+        if (previous) |before| {
+            try std.testing.expectEqual(std.math.Order.lt, collation.compare(ascending[i - 1], text, o));
+            try std.testing.expectEqual(std.math.Order.lt, std.mem.order(u8, before, key.written()));
+        }
+        previous = key.written();
+        // Leading zeros count for nothing.
+        const padded = try std.mem.concat(gpa, u8, &.{ "00", text });
+        try std.testing.expectEqual(std.math.Order.eq, collation.compare(padded, text, o));
+    }
+}
+
 /// What the elements of a text can reach across: letters and the marks they
 /// contract with, contractions of other scripts, variables, digits,
 /// ignorables, and sequences that are not UTF-8.

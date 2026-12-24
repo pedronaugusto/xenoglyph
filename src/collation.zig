@@ -44,8 +44,8 @@ pub const Options = struct {
     /// case decides before the other tertiary differences, and at
     /// `.primary` or `.secondary` strength case still counts.
     case_level: bool = false,
-    /// A run of decimal digits weighs as the number it writes ("2" < "10"),
-    /// leading zeros aside (CLDR's `kn`).
+    /// A run of decimal digits, however long, weighs as the number it writes
+    /// ("2" < "10"), leading zeros aside (CLDR's `kn`).
     numeric: bool = false,
 };
 
@@ -85,6 +85,15 @@ const zero_primary = Element.unpack(tables.collation.get('0') & ~@as(u32, 2)).pr
 /// one's.
 const number_primary = zero_primary - (1 << 16);
 
+/// An element of a number, `low` telling it from the others: never 0, which
+/// a character's primary has there.
+fn numberElement(low: u16) Element {
+    return .{ .primary = number_primary | low, .secondary = 0x20, .tertiary = 0x02, .variable = false };
+}
+
+/// The least count of digits that takes more than one element.
+const long_count = 0xffff;
+
 /// The non-starters after a contraction's starter that discontiguous
 /// matching looks through, as many as normalization orders at once.
 const window = 32;
@@ -100,11 +109,10 @@ pub const Elements = struct {
     pending: [32]Element = undefined,
     pending_at: usize = 0,
     pending_len: usize = 0,
-    /// Under `numeric`, the elements of a number still to give: how many
-    /// digits, the first (read already), and whether its count is given.
+    /// Under `numeric`, the digits of a number still to give: how many, and
+    /// the first, read already.
     number_left: usize = 0,
     number_head: ?u8 = null,
-    number_counted: bool = false,
 
     fn init(text: []const u8, options: Options) Elements {
         return .{ .source = .init(text), .numeric = options.numeric };
@@ -232,7 +240,7 @@ pub const Elements = struct {
         e.pending_len = 2;
     }
 
-    /// A run of decimal digits as one number: its first element says how
+    /// A run of decimal digits as one number: its first elements say how
     /// many digits it has past its leading zeros, the rest give them two at
     /// a time.
     fn number(e: *Elements, first: u8) void {
@@ -244,34 +252,45 @@ pub const Elements = struct {
             _ = e.read();
             value = after;
         }
-        e.number_left = 1 + e.countDigits(max_digits - 1);
+        e.number_left = 1 + e.countDigits();
         e.number_head = value;
-        e.number_counted = false;
+        e.putCount(e.number_left);
     }
 
-    /// How many digits follow, up to `limit`: those read ahead, then the
-    /// rest counted on a copy of the source.
-    fn countDigits(e: *Elements, limit: usize) usize {
+    /// The elements of a number's count of digits: one below `long_count`.
+    /// From there on `long_count` itself, which sorts after every such count,
+    /// then the count's 64 bits in five elements of 15, the highest first, so
+    /// that a longer number still sorts after a shorter one.
+    fn putCount(e: *Elements, digits: usize) void {
+        if (digits < long_count) {
+            e.pending[0] = numberElement(@intCast(digits));
+            e.pending_len = 1;
+            return;
+        }
+        e.pending[0] = numberElement(long_count);
+        const bits: u64 = digits;
+        for ([_]u6{ 60, 45, 30, 15, 0 }, e.pending[1..6]) |shift, *out| out.* = numberElement(1 + @as(u16, @as(u15, @truncate(bits >> shift))));
+        e.pending_len = 6;
+    }
+
+    /// How many digits follow: those read ahead, then the rest counted on a
+    /// copy of the source.
+    fn countDigits(e: *Elements) usize {
         var count: usize = 0;
         for (e.ahead[0..e.ahead_len]) |cp| {
-            if (count == limit or digitValue(cp) == null) return count;
+            if (digitValue(cp) == null) return count;
             count += 1;
         }
         var copy = e.source;
-        while (count < limit) : (count += 1) {
-            const cp = copy.next() orelse break;
+        while (copy.next()) |cp| : (count += 1) {
             if (digitValue(cp) == null) break;
         }
         return count;
     }
 
+    /// The next two digits of a number as one element, a zero after the last
+    /// where only one is left.
     fn nextDigits(e: *Elements) Element {
-        var out: Element = .{ .primary = number_primary, .secondary = 0x20, .tertiary = 0x02, .variable = false };
-        if (!e.number_counted) {
-            e.number_counted = true;
-            out.primary |= @intCast(e.number_left);
-            return out;
-        }
         const high = e.number_head orelse e.countedDigit();
         e.number_head = null;
         e.number_left -= 1;
@@ -280,8 +299,7 @@ pub const Elements = struct {
             low = e.countedDigit();
             e.number_left -= 1;
         }
-        out.primary |= 1 + @as(u32, high) * 10 + low;
-        return out;
+        return numberElement(1 + @as(u16, high) * 10 + low);
     }
 
     /// The next of the digits `countDigits` counted ahead.
@@ -456,9 +474,6 @@ pub fn sortKey(w: *Writer, text: []const u8, options: Options) Writer.Error!void
     try w.writeAll(separator);
     try normalize.write(w, .nfd, text);
 }
-
-/// The most digits one number holds; a longer run goes on as the next.
-const max_digits = 0xfffe;
 
 /// A decimal digit's value: a General_Category Nd code point whose one
 /// element weighs as a digit does.

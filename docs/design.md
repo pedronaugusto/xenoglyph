@@ -67,7 +67,8 @@ buffers; `sortKey(writer, text, options)` writes bytes that compare as the strin
 - Input is always taken through NFD (`normalize.Iterator(.nfd)`): one path. An FCD shortcut is a speed question.
 - Discontiguous contractions look through 32 non-starters, normalization's run buffer.
 - Numeric: a number carries the primary just below the digit zero's, its digit count, then digit pairs, so numbers
-  sort after everything below the digits and before what only carries a digit's primary, as ICU orders them.
+  sort after everything below the digits and before what only carries a digit's primary, as ICU orders them. A count
+  past 16 bits takes six elements, so a number has no longest length.
 - Not built: tailorings and backwards secondary (only French Canadian tailoring needs it).
 
 ## Security (UTS #39)

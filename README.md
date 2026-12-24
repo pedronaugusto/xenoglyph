@@ -466,9 +466,9 @@ reaches them.
 and punctuation aside to the quaternary level; CLDR's variable top is the end
 of the punctuation), `case_first` (uppercase or lowercase first at the
 tertiary level), `case_level` (a level of case alone before the tertiary) and
-`numeric` (a run of decimal digits weighs as its number, leading zeros aside,
-in any script, after everything below the digits and before what only looks
-like one, U+2070 SUPERSCRIPT ZERO, as ICU orders them).
+`numeric` (a run of decimal digits, however long, weighs as its number, leading
+zeros aside, in any script, after everything below the digits and before what
+only looks like one, U+2070 SUPERSCRIPT ZERO, as ICU orders them).
 
 ### Security
 

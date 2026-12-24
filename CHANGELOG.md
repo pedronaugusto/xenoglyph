@@ -41,6 +41,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Turkish letter failed.
 - `case.write(.title)` and `case.Iterator(.title)` with `.language = .turkic` keep the dot of a word's first letter
   written `I` and U+0307, as they do that of `İ`: the word began with a dotless `I`.
+- `collation.compare` and `collation.sortKey` under `.numeric` order numbers of any length: past 65,534 digits a longer
+  number could sort before a shorter one or equal it. Sort keys of shorter numbers are the same.
 
 ### Changed
 
