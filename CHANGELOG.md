@@ -58,10 +58,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `bidi.Paragraph.resolve` and `bidi.resolveClasses` leave the scratch slots of a paragraph with nothing right-to-left in it unwritten.
 - `case.equal(.canonical)`, `case.equal(.identifier)`, `security.skeleton` and `security.confusable` copy their state to go back to only for a run that has combining marks, where they copied it for every letter; `security.Skeleton` is smaller, holding its first step once.
 
-### Fixed
-
-- Decoding or encoding UTF-8 into a writer with a buffer of 64 to 1,023 bytes no longer fails an assertion in `std.Io.Writer` on a run of up to 1,024 bytes that is longer than the buffer, and a run that fits what is left of a fixed writer is written.
-
 ## [0.6.3] - 2026-12-20
 
 ### Changed
