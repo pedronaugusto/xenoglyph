@@ -1437,10 +1437,10 @@ inline fn singleByteBytes(comptime enc: Encoding, cp: u21) Bytes {
 }
 
 /// A single-byte encoding's encoder, built at compile time from its decoding
-/// table, for the encodings a program uses: each 256 code points that hold
-/// any of its characters a page of their bytes (0: none), and an index from
-/// a code point's high byte to its page (0: none). Where two bytes decode to
-/// one code point, the first is the index pointer the standard encodes.
+/// table: each 256 code points that hold any of its characters a page of
+/// their bytes (0: none), and an index from a code point's high byte to its
+/// page (0: none). Where two bytes decode to one code point, the first is
+/// the index pointer the standard encodes.
 fn SingleByteEncoder(comptime k: usize) type {
     @setEvalBranchQuota(100_000);
     const table = tables.single_byte[k];

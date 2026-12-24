@@ -429,7 +429,7 @@ well-formed run at once), and while a decoder holds nothing the sequences that
 decode whole are read at once (a single-byte encoding's bytes through one
 compile-time table of their UTF-8), the standard's steps taking over at an
 error, a split sequence or an escape. Single-byte encoders are built at compile
-time from their decoding tables, for the encodings a program uses.
+time from their decoding tables.
 
 The tables are the standard's index files, generated as the Unicode ones are:
 each multi-byte index is an array by pointer for decoding and a trie from code
@@ -674,9 +674,11 @@ The UCD files are in the repository and outside what the package ships.
 | Encoding Standard: code point to pointer tries and lists (encoding) | 237,684 |
 
 A program links only the tables it reads: segmenting and measuring graphemes
-costs the first, 34 KB, and the state machine compiled from it. Decoding a
-single-byte encoding also reads a table of its bytes' UTF-8 made at compile time,
-1 KB an encoding, and encoding to one a table made from its decoding table.
+costs the first, 34 KB, and the state machine compiled from it. The encoding is
+a run-time value, so a program that decodes links every encoding's decoding
+tables, and one that encodes every encoding's encoding tables. Both hold tables
+made at compile time too: the UTF-8 of each single-byte encoding's bytes, 1 KB
+an encoding, for decoding, and each one's code points to bytes for encoding.
 The sets of code points behind the `Ranges` calls, the property names and the
 folding orbits are lists of their own, linked by the calls that read them.
 

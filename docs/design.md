@@ -49,7 +49,8 @@ lists the standard's labels, so a consumer keeps no second table.
   split sequence or an escape; ASCII runs go sixteen bytes at a time. Well-formed UTF-8, ASCII included, is checked
   and handed to the writer a whole run at a time.
 - Tables: decode arrays by pointer; encode tries from code point to pointer (one jis0208 trie serves EUC-JP,
-  ISO-2022-JP and Shift_JIS); Big5 decodes from u16 and a plane-2 bit. Each encoding links only its own tables.
+  ISO-2022-JP and Shift_JIS); Big5 decodes from u16 and a plane-2 bit. The encoding is a run-time value, so a program
+  that decodes links every encoding's decoding tables, and one that encodes every encoding's encoding tables.
 - CP437 (zip names) has no label in the standard: `.cp437` by value, all 256 bytes both ways.
 - UTF-8 decoding is `utf8.decode` (maximal subparts) everywhere.
 
