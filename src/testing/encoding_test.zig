@@ -364,7 +364,7 @@ test "well-formed UTF-8 decodes to a writer in one piece, ASCII as any other tex
     for ([_][]const u8{ &ascii, &accented }) |text| {
         var counting: shake.CountingWriter = .init(&.{}, .{ .keep = std.testing.allocator });
         defer counting.deinit();
-        _ = try encoding.decode(.utf_8, text, &counting.writer, .{ .bom = .none });
+        _ = try encoding.decode(&counting.writer, .utf_8, text, .{ .bom = .none });
         try std.testing.expectEqualStrings(text, counting.written());
         try std.testing.expectEqual(@as(u64, 1), counting.drains);
     }
@@ -379,9 +379,9 @@ test "a run of UTF-8 longer than the writer's buffer, or than what is left of it
         var counting: shake.CountingWriter = .init(buffer[0..size], .{ .keep = std.testing.allocator });
         defer counting.deinit();
         // The second and third find the buffer partly full.
-        _ = try encoding.decode(.utf_8, run, &counting.writer, .{ .bom = .none });
-        _ = try encoding.decode(.utf_8, run, &counting.writer, .{ .bom = .none });
-        try encoding.encode(.utf_8, run, &counting.writer, .{});
+        _ = try encoding.decode(&counting.writer, .utf_8, run, .{ .bom = .none });
+        _ = try encoding.decode(&counting.writer, .utf_8, run, .{ .bom = .none });
+        try encoding.encode(&counting.writer, .utf_8, run, .{});
         try counting.writer.flush();
         const written = counting.written();
         try std.testing.expectEqual(3 * len, written.len);
@@ -389,8 +389,8 @@ test "a run of UTF-8 longer than the writer's buffer, or than what is left of it
     };
     // A fixed writer takes what fits it exactly.
     var fixed: std.Io.Writer = .fixed(buffer[0..100]);
-    _ = try encoding.decode(.utf_8, text[0..70], &fixed, .{ .bom = .none });
-    _ = try encoding.decode(.utf_8, text[70..100], &fixed, .{ .bom = .none });
+    _ = try encoding.decode(&fixed, .utf_8, text[0..70], .{ .bom = .none });
+    _ = try encoding.decode(&fixed, .utf_8, text[70..100], .{ .bom = .none });
     try std.testing.expectEqualStrings(text[0..100], fixed.buffered());
 }
 

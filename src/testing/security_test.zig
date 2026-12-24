@@ -196,7 +196,7 @@ test "skeletons are idempotent, and a text shown in logical order has its logica
 /// code point alone has its prototype's NFD for skeleton.
 fn plainSkeleton(gpa: std.mem.Allocator, text: []const u8) ![]const u8 {
     var decomposed: std.Io.Writer.Allocating = .init(gpa);
-    try normalize.write(.nfd, text, &decomposed.writer);
+    try normalize.write(&decomposed.writer, .nfd, text);
     var mapped: std.Io.Writer.Allocating = .init(gpa);
     var it: utf8.Iterator = .init(decomposed.written());
     while (it.next()) |cp| {
@@ -204,7 +204,7 @@ fn plainSkeleton(gpa: std.mem.Allocator, text: []const u8) ![]const u8 {
         try mapped.writer.writeAll(try skeletonIn(gpa, bytes[0..try std.unicode.utf8Encode(cp, &bytes)], .logical));
     }
     var ordered: std.Io.Writer.Allocating = .init(gpa);
-    try normalize.write(.nfd, mapped.written(), &ordered.writer);
+    try normalize.write(&ordered.writer, .nfd, mapped.written());
     return ordered.written();
 }
 

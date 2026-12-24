@@ -300,8 +300,8 @@ fn sharedBeginnings(_: void, case: *shakedown.Case) anyerror!void {
     case.note("a: {any}\nb: {any}", .{ a.items, b.items });
     var ka: std.Io.Writer.Allocating = .init(case.gpa);
     var kb: std.Io.Writer.Allocating = .init(case.gpa);
-    try collation.sortKey(a.items, &ka.writer, o);
-    try collation.sortKey(b.items, &kb.writer, o);
+    try collation.sortKey(&ka.writer, a.items, o);
+    try collation.sortKey(&kb.writer, b.items, o);
     try std.testing.expectEqual(std.mem.order(u8, ka.written(), kb.written()), collation.compare(a.items, b.items, o));
 }
 
