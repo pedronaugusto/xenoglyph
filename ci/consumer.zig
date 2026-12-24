@@ -1,4 +1,4 @@
-//! What a project that depends on xenoglyph writes, built by `zig build
+//! What a project that depends on xenoglyph writes, built by `bay
 //! check-consumer` with fetching off: the package builds and runs with
 //! nothing of its development present.
 const std = @import("std");
