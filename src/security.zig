@@ -378,9 +378,9 @@ fn visualRuns(text: []const u8, direction: Direction, buffers: Buffers, most: us
     var used: usize = 0;
     var start: Bytes = .fromRaw(0);
     while (start.compare(.fromRaw(text.len)) == .lt) {
-        const from = start.raw();
+        const left = text[start.raw()..].len;
         // The code point that holds the first byte past the most starts the next.
-        const end = if (text.len - from <= most) text.len else records.codePointStart(text, from + most + 1);
+        const end = if (left <= most) text.len else records.codePointStart(text, text.len - left + most + 1);
         const p = bidi.Paragraph.resolve(text[0..end], start, options, .{ .levels = buffers.levels, .scratch = buffers.scratch });
         used += p.line(p.span, buffers.runs[used..]).runs.len;
         start = p.span.end;
