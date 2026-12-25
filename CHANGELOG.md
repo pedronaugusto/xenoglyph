@@ -19,9 +19,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   - `encoding.Decoder.decode(w, input, last)` for `encoding.Decoder.decode(input, last, w)`;
   - `encoding.Encoder.encode(w, input, last)` for `encoding.Encoder.encode(input, last, w)`;
   - `utf8.encode(w, iterator)` for `utf8.encode(iterator, w)`;
-  - `punycode.encode(w, code_points)` for `punycode.encode(code_points, w)`;
+  - `idna.punycode.encode(w, code_points)` for `idna.punycode.encode(code_points, w)`;
   - `security.skeleton(w, text, options, buffers)` for `security.skeleton(text, w, options, buffers)`;
   - `collation.sortKey(w, text, options)` for `collation.sortKey(text, w, options)`.
+- Internal state has other types, and none is for a caller: `security.Skeleton.steps`, `collation.Elements.number_counted`,
+  which is gone, and `security.Mapped`, a step inside a skeleton: its fields `security.Mapped.inner`,
+  `security.Mapped.before`, `security.Mapped.read`, `security.Mapped.prototype` and `security.Mapped.index`, what
+  `security.Mapped.next`, `security.Mapped.seek` and `security.Mapped.position` work on, and the
+  `security.Mapped.Position` it goes back to (`security.Mapped.Position.state`, `security.Mapped.Position.read`,
+  `security.Mapped.Position.index` and `security.Mapped.Position.eql`).
 
 ### Fixed
 
