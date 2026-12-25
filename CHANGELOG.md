@@ -19,7 +19,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   - `encoding.Decoder.decode(w, input, last)` for `encoding.Decoder.decode(input, last, w)`;
   - `encoding.Encoder.encode(w, input, last)` for `encoding.Encoder.encode(input, last, w)`;
   - `utf8.encode(w, iterator)` for `utf8.encode(iterator, w)`;
-  - `idna.punycode.encode(w, code_points)` for `idna.punycode.encode(code_points, w)`;
+  - `punycode.encode(w, code_points)` for `punycode.encode(code_points, w)`, also as `idna.punycode.encode`;
   - `security.skeleton(w, text, options, buffers)` for `security.skeleton(text, w, options, buffers)`;
   - `collation.sortKey(w, text, options)` for `collation.sortKey(text, w, options)`.
 - Internal state has other types, and none is for a caller: `security.Skeleton.steps`, `collation.Elements.number_counted`,
