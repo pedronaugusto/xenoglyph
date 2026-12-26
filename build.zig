@@ -105,6 +105,9 @@ pub fn dev(b: *std.Build, tools: type) void {
     b.getInstallStep().dependOn(&tests.step);
     b.getInstallStep().dependOn(&example.step);
 
+    // A project that depends on xenoglyph by path, with no packages to
+    // fetch: the build a consumer gets.
+    tools.preflight.addConsumerCheck(b, p, .{ .package = "xenoglyph", .program = p.path("ci/consumer.zig"), .modules = &.{"xenoglyph"} });
     tools.preflight.addCi(b, p, .{
         .tests = test_step,
         // The release tier runs the suite with safety on, fuzzes its
@@ -125,9 +128,6 @@ pub fn dev(b: *std.Build, tools: type) void {
             .optimize = optimize,
         },
     });
-    // A project that depends on xenoglyph by path, with no packages to
-    // fetch: the build a consumer gets.
-    tools.preflight.addConsumerCheck(b, p, .{ .package = "xenoglyph", .program = p.path("ci/consumer.zig"), .modules = &.{"xenoglyph"} });
 }
 
 /// xenoglyph again, in the mode a benchmark builds in: an imported module

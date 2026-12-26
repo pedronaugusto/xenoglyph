@@ -1,0 +1,8 @@
+{
+  "profile": "strict",
+  "rules": [
+    {"id": "A004", "level": "gate"},
+    {"id": "P003", "level": "gate"}
+  ],
+  "paths": ["tools"]
+}
