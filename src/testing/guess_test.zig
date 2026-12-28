@@ -73,6 +73,8 @@ test "the caller's candidates, in the caller's order" {
     // One that cannot be rated is passed over; none at all leaves nothing.
     try expectGuess(.windows_1252, .reading, text, .{ .candidates = &.{ .utf_16le, .windows_1252 } });
     try expectGuess(.utf_8, .nothing, text, .{ .candidates = &.{} });
+    // A halfwidth kana among rare ideographs reads little better than nothing.
+    try expectGuess(.shift_jis, .reading, "\xb1" ++ "\xe0\x40\xe0\x41\xe0\x42\xe0\x43\xe0\x44\xe0\x45\xe0\x46\xe0\x47\xe0\x48\xe0\x49\xe0\x4a\xe0\x4b\xe0\x4c\xe0\x4d\xe0\x4e\xe0\x4f\xe0\x50", .{ .candidates = &.{.shift_jis} });
     // 0xff is in no text of EUC-KR.
     try expectGuess(.euc_kr, .nothing, "\xff", .{ .candidates = &.{.euc_kr} });
 }

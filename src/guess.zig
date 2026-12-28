@@ -154,8 +154,9 @@ const Rating = struct {
         return a.points * b.bytes > b.points * a.bytes;
     }
 
+    /// Of a rating above nothing: 1 at least, since 0 says nothing was read.
     fn hundredths(r: Rating) u8 {
-        return @intCast(std.math.clamp(@divTrunc(r.points * 100, r.bytes * full), 0, 100));
+        return @intCast(std.math.clamp(@divTrunc(r.points * 100, r.bytes * full), 1, 100));
     }
 };
 
