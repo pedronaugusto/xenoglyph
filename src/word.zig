@@ -6,8 +6,13 @@
 //! Every rule reads at most one code point past the boundary it decides,
 //! skipping the Extend, Format and ZWJ code points WB4 ignores, and a
 //! segment's own text: each code point is read at most twice, so a pass is
-//! linear in the text. Nothing allocates.
+//! linear in the text. Backward (`boundaryBefore`, `Iterator.prev`) the same
+//! rules read the text before a position instead, as far back as the class
+//! before last and the start of a run of regional indicators. Nothing
+//! allocates.
 const std = @import("std");
+const aegis = @import("aegis");
+const records = @import("records.zig");
 const properties = @import("properties.zig");
 const utf8 = @import("utf8.zig");
 const grapheme = @import("grapheme.zig");
@@ -24,6 +29,14 @@ pub const Iterator = struct {
 
     pub fn init(bytes: []const u8) Iterator {
         return .{ .bytes = bytes };
+    }
+
+    /// An iterator whose next segment starts at `at`, a boundary of `bytes`:
+    /// its start, its end, or where an earlier segment started or ended.
+    /// `boundaryBefore` finds one from any offset.
+    pub fn initAt(bytes: []const u8, at: Bytes) Iterator {
+        aegis.assert.invariant(at.compare(.fromRaw(bytes.len)) != .gt, "the offset is within the text");
+        return .{ .bytes = bytes, .at = at.raw() };
     }
 
     /// Where the next segment starts.
@@ -44,6 +57,23 @@ pub const Iterator = struct {
         it.at = endOf(it.bytes, start);
         return .{ .start = .fromRaw(start), .end = .fromRaw(it.at) };
     }
+
+    /// The segment before `offset()`, or null at the start; `offset()` moves
+    /// back to where it starts, so `next` gives it again.
+    pub fn prev(it: *Iterator) ?[]const u8 {
+        const s = it.prevSpan() orelse return null;
+        return s.of(it.bytes);
+    }
+
+    /// The byte range of the segment before `offset()`, or null at the start.
+    /// Stepping back over a whole text is linear in it: a run of regional
+    /// indicators is counted once however many segments it holds.
+    pub fn prevSpan(it: *Iterator) ?Span {
+        const end = it.at;
+        if (end == 0) return null;
+        it.at = startOf(it.bytes, end, true);
+        return .{ .start = .fromRaw(it.at), .end = .fromRaw(end) };
+    }
 };
 
 /// The words of `bytes` by UAX #29's default rules.
@@ -61,6 +91,23 @@ pub fn isWordLike(segment: []const u8) bool {
         else => if (properties.generalCategory(cp).isLetter()) return true,
     };
     return false;
+}
+
+/// The last boundary before `offset` (0 < `offset` <= `bytes.len`): where the
+/// segment that holds byte `offset - 1` starts, as segmenting `bytes` from its
+/// start finds it. The text before is read only as far as the rules need.
+pub fn boundaryBefore(bytes: []const u8, offset: Bytes) Bytes {
+    aegis.assert.invariant(offset.compare(.fromRaw(0)) == .gt and offset.compare(.fromRaw(bytes.len)) != .gt, "a boundary before the offset exists");
+    return .fromRaw(startOf(bytes, offset.raw(), false));
+}
+
+/// The segment that holds the byte at `offset`, any offset: the word under a
+/// pointer. Null at the end of the text and past it, where there is no byte.
+pub fn spanAt(bytes: []const u8, offset: Bytes) ?Span {
+    const at = offset.raw();
+    if (at >= bytes.len) return null;
+    const start = startOf(bytes, at + 1, false);
+    return .{ .start = .fromRaw(start), .end = .fromRaw(endOf(bytes, start)) };
 }
 
 const Next = struct { class: WordBreak, code_point: u21, len: u3 };
@@ -124,21 +171,14 @@ fn endOf(bytes: []const u8, start: usize) usize {
     while (at < bytes.len) {
         const n = classAt(bytes, at);
         const c = n.class;
-        if (raw == .cr and c == .lf) { // WB3
-        } else if (raw == .newline or raw == .cr or raw == .lf) { // WB3a
-            return at;
-        } else if (c == .newline or c == .cr or c == .lf) { // WB3b
-            return at;
-        } else if (raw == .zwj and properties.emoji(n.code_point).extended_pictographic) { // WB3c
-        } else if (raw == .w_seg_space and c == .w_seg_space) { // WB3d
-        } else if (ignored(c)) { // WB4
-            raw = c;
-            at += n.len;
-            continue;
-        } else switch (pairs[@backingInt(last)][@backingInt(c)]) {
+        switch (beside(raw, c, n.code_point)) {
             .join => {},
             .boundary => return at,
-            .depends => if (!joins(Ahead{ .bytes = bytes, .at = at + n.len }, before, last, c, ri_odd)) return at,
+            .depends => switch (pairs[@backingInt(last)][@backingInt(c)]) {
+                .join => {},
+                .boundary => return at,
+                .depends => if (!joins(Ahead{ .bytes = bytes, .at = at + n.len }, before, last, c, ri_odd)) return at,
+            },
         }
         raw = c;
         if (!ignored(c)) {
@@ -149,6 +189,105 @@ fn endOf(bytes: []const u8, start: usize) usize {
         at += n.len;
     }
     return bytes.len;
+}
+
+/// WB3 to WB4, which read the two code points beside a position as written:
+/// `raw`, then `cp` of class `c`. `.depends` where the rules after them
+/// decide, on the classes WB4 keeps.
+inline fn beside(raw: WordBreak, c: WordBreak, cp: u21) Decision {
+    if (raw == .cr and c == .lf) return .join; // WB3
+    if (hard(raw) or hard(c)) return .boundary; // WB3a, WB3b
+    if (raw == .zwj and properties.emoji(cp).extended_pictographic) return .join; // WB3c
+    if (raw == .w_seg_space and c == .w_seg_space) return .join; // WB3d
+    if (ignored(c)) return .join; // WB4
+    return .depends;
+}
+
+fn hard(c: WordBreak) bool {
+    return c == .newline or c == .cr or c == .lf;
+}
+
+/// A code point read backward: its class, itself, and where it starts and
+/// ends.
+const Back = struct { class: WordBreak, code_point: u21, start: usize, end: usize };
+
+/// The code point that holds byte `end - 1` (0 < `end`), as decoding from the
+/// start of the text finds it.
+fn readBefore(bytes: []const u8, end: usize) Back {
+    const start = if (bytes[end - 1] < 0x80) end - 1 else records.codePointStart(bytes, end);
+    const n = classAt(bytes, start);
+    return .{ .class = n.class, .code_point = n.code_point, .start = start, .end = start + n.len };
+}
+
+/// The code point before `end` (0 < `end`) that the rules after WB4 read: the
+/// last it does not ignore, or, where what it ignores starts the text or
+/// follows a line break, the first of those, which stands for itself.
+fn keptBefore(bytes: []const u8, end: usize) Back {
+    var c = readBefore(bytes, end);
+    while (ignored(c.class) and c.start > 0) {
+        const p = readBefore(bytes, c.start);
+        if (hard(p.class)) break;
+        c = p;
+    }
+    return c;
+}
+
+/// Whether the run of regional indicators that ends with `last` is odd.
+fn regionalRunOdd(bytes: []const u8, last: Back) bool {
+    var odd = true;
+    var at = last.start;
+    while (at > 0) {
+        const b = keptBefore(bytes, at);
+        if (b.class != .regional_indicator) break;
+        odd = !odd;
+        at = b.start;
+    }
+    return odd;
+}
+
+/// Whether the position between `p` and the code point `c` after it is a
+/// boundary: what `endOf` decides there, its context read back from the text.
+/// That context starts with the segment, and this one can hold what lies
+/// before it, which changes nothing: a rule that reads the class before last
+/// (WB7, WB7c, WB11) has one that joins that class to the last (WB6, WB7b,
+/// WB12), so where one applies the segment holds both.
+fn isBoundary(bytes: []const u8, p: Back, c: Back) bool {
+    switch (beside(p.class, c.class, c.code_point)) {
+        .join => return false,
+        .boundary => return true,
+        .depends => {},
+    }
+    const last = keptBefore(bytes, c.start);
+    switch (pairs[@backingInt(last.class)][@backingInt(c.class)]) {
+        .join => return false,
+        .boundary => return true,
+        .depends => {},
+    }
+    const before: ?WordBreak = if (last.start == 0) null else keptBefore(bytes, last.start).class;
+    const ri_odd = c.class == .regional_indicator and last.class == .regional_indicator and regionalRunOdd(bytes, last);
+    return !joins(Ahead{ .bytes = bytes, .at = c.end }, before, last.class, c.class, ri_odd);
+}
+
+/// The last boundary before `end` (0 < `end` <= `bytes.len`). With
+/// `at_boundary`, `end` is a boundary itself, which decides a run of regional
+/// indicators it falls in without counting the run.
+fn startOf(bytes: []const u8, end: usize, comptime at_boundary: bool) usize {
+    if (at_boundary and end < bytes.len and classAt(bytes, end).class == .regional_indicator) {
+        // A boundary between two regional indicators: the run before it is
+        // even, so the last two are a segment.
+        const second = keptBefore(bytes, end);
+        if (second.class == .regional_indicator and second.start > 0) {
+            const first = keptBefore(bytes, second.start);
+            if (first.class == .regional_indicator) return first.start;
+        }
+    }
+    var c = readBefore(bytes, end);
+    while (c.start > 0) {
+        const p = readBefore(bytes, c.start);
+        if (isBoundary(bytes, p, c)) return c.start;
+        c = p;
+    }
+    return 0;
 }
 
 /// The code point after the one decided, past what WB4 ignores, read only
@@ -278,4 +417,23 @@ test "the pairs table is what joins answers in every context a rule reads" {
         }
     };
     try std.testing.expectEqual(0, differ);
+}
+
+test "words backward, and the word that holds a byte" {
+    const text = "can\u{2019}t  3.14\u{301}: \u{1f1e8}\u{1f1ed}\u{1f1e8}\r\n\u{301}\"\u{5d0}\"\u{5d0}";
+    const want = [_][]const u8{ "can\u{2019}t", "  ", "3.14\u{301}", ":", " ", "\u{1f1e8}\u{1f1ed}", "\u{1f1e8}", "\r\n", "\u{301}", "\"", "\u{5d0}\"\u{5d0}" };
+    var it: Iterator = .initAt(text, .fromRaw(text.len));
+    var k = want.len;
+    while (k > 0) {
+        k -= 1;
+        try std.testing.expectEqualStrings(want[k], it.prev().?);
+    }
+    try std.testing.expectEqual(null, it.prev());
+    try std.testing.expectEqualStrings(want[0], it.next().?);
+    // From inside a word, and inside a character of it.
+    try std.testing.expectEqual(0, boundaryBefore(text, .fromRaw(5)).raw());
+    try std.testing.expectEqualStrings("can\u{2019}t", spanAt(text, .fromRaw(4)).?.of(text));
+    try std.testing.expectEqualStrings("  ", spanAt(text, .fromRaw(7)).?.of(text));
+    try std.testing.expectEqual(null, spanAt(text, .fromRaw(text.len)));
+    try std.testing.expectEqual(null, spanAt(text, .fromRaw(std.math.maxInt(usize))));
 }

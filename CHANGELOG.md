@@ -12,6 +12,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   fits a number of columns, in whole grapheme clusters, as a `width.Part` (its span and its columns).
 - `width.fit(w, text, columns, how, options)`: a text written in a field, cut at either end with a mark where it was
   cut, or filled with spaces after it, before it or around it (`width.Fit`).
+- Words and sentences backward and from any offset: `word.boundaryBefore(text, offset)` and
+  `sentence.boundaryBefore(text, offset)`, `word.spanAt(text, offset)` and `sentence.spanAt(text, offset)` for the
+  segment that holds a byte, and `initAt`, `prev` and `prevSpan` on `word.Iterator` and `sentence.Iterator`.
 
 ### Changed
 

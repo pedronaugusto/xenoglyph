@@ -197,6 +197,67 @@ test "grapheme clusters cover any text, agree with the breaker, read the same ba
     try shakedown.check(std.testing.allocator, {}, graphemes, .{ .cases = 2000 });
 }
 
+/// Read backward, a text's words or sentences (`segments`) are the ones read
+/// forward (`ends`, the end of each): by `prev` from the end, by
+/// `boundaryBefore` from every byte offset, and by `spanAt` at every byte.
+fn expectReread(comptime segments: type, bytes: []const u8, ends: []const usize) !void {
+    var it: segments.Iterator = .initAt(bytes, .fromRaw(bytes.len));
+    var k = ends.len;
+    while (k > 0) {
+        k -= 1;
+        const span = it.prevSpan().?;
+        try std.testing.expectEqual(ends[k], span.end.raw());
+        try std.testing.expectEqual(if (k == 0) 0 else ends[k - 1], span.start.raw());
+    }
+    try std.testing.expectEqual(null, it.prevSpan());
+    var start: usize = 0;
+    var next: usize = 0;
+    for (0..bytes.len) |offset| {
+        try std.testing.expectEqual(start, segments.boundaryBefore(bytes, .fromRaw(offset + 1)).raw());
+        const span = segments.spanAt(bytes, .fromRaw(offset)).?;
+        try std.testing.expectEqual(start, span.start.raw());
+        try std.testing.expectEqual(ends[next], span.end.raw());
+        if (offset + 1 == ends[next]) {
+            start = offset + 1;
+            next += 1;
+        }
+    }
+    try std.testing.expectEqual(null, segments.spanAt(bytes, .fromRaw(bytes.len)));
+}
+
+/// Code points the word and sentence rules read across: letters of each
+/// kind, what stands between them, what WB4 and SB5 ignore, separators,
+/// terminators and what follows them, regional indicators.
+const crossing = [_]u21{
+    'a', 'B',    '1',   0x5d0,  '\'', '"',     ':',     ',',     '.',  '.',  '!',  '_',    0x30a2, ' ',    ' ',
+    ')', 0x201d, 0x300, 0x200d, 0xad, 0x1f1e6, 0x1f1e8, 0x1f1ed, '\r', '\n', 0x85, 0x2029, 0xa9,   0x24c2, 0x4e00,
+};
+
+fn crossingText(case: *shakedown.Case) ![]const u8 {
+    var out: std.ArrayList(u8) = .empty;
+    const mark = case.source.begin();
+    defer case.source.end(mark);
+    while (out.items.len < 200 and case.source.more(16)) {
+        var buffer: [4]u8 = undefined;
+        const n = std.unicode.utf8Encode(gen.oneOf(case.source, u21, &crossing), &buffer) catch unreachable; // unreachable: the list holds only scalar values
+        const most: u8 = if (gen.intRange(case.source, u8, 0, 3) == 0) 6 else 1;
+        for (0..gen.intRange(case.source, u8, 1, most)) |_| try out.appendSlice(case.gpa, buffer[0..n]);
+    }
+    return out.items;
+}
+
+fn rereads(_: void, case: *shakedown.Case) anyerror!void {
+    const bytes = if (gen.boolean(case.source)) try crossingText(case) else try text(case);
+    case.note("text: {any}", .{bytes});
+    const decoded: oracle.Decoded = try .init(case.gpa, bytes);
+    try expectReread(xenoglyph.word, bytes, try oracle.words(case.gpa, decoded));
+    try expectReread(xenoglyph.sentence, bytes, try oracle.sentences(case.gpa, decoded));
+}
+
+test "words and sentences of any text are the same read backward and from every byte" {
+    try shakedown.check(std.testing.allocator, {}, rereads, .{ .cases = 4000 });
+}
+
 fn againstOracle(_: void, case: *shakedown.Case) anyerror!void {
     const bytes = try text(case);
     case.note("text: {any}", .{bytes});

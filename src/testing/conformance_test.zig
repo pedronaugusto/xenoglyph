@@ -87,12 +87,28 @@ fn eachLine(text: []const u8, comptime f: fn (*const Case, usize) anyerror!void)
     return cases;
 }
 
+/// Clusters by `rules`, with the calls words and sentences have.
+fn Clusters(comptime rules: grapheme.Rules) type {
+    return struct {
+        const Iterator = grapheme.Iterator(rules);
+
+        fn boundaryBefore(text: []const u8, offset: xenoglyph_domains.Bytes) xenoglyph_domains.Bytes {
+            return grapheme.boundaryBefore(text, offset, rules);
+        }
+
+        fn boundaryAfter(text: []const u8, start: xenoglyph_domains.Bytes) xenoglyph_domains.Bytes {
+            return grapheme.boundaryAfter(text, start, rules);
+        }
+    };
+}
+
 /// Read backward, by `Iterator.prev` from the end and by `boundaryBefore`
 /// from every byte offset, a text gives exactly the boundaries `want` (the
-/// boundary before each code point, and at the end).
-fn expectBackward(comptime rules: grapheme.Rules, c: *const Case, want: []const bool, line: usize) !void {
+/// boundary before each code point, and at the end). `segments` holds the
+/// calls: `word`, `sentence` or `Clusters`.
+fn expectBackward(comptime segments: type, c: *const Case, want: []const bool, line: usize) !void {
     const text = c.bytes();
-    var it: grapheme.Iterator(rules) = .initAt(text, .fromRaw(text.len));
+    var it: segments.Iterator = .initAt(text, .fromRaw(text.len));
     var i = c.count;
     while (i > 0) {
         const span = it.prevSpan() orelse return error.TestUnexpectedResult;
@@ -103,8 +119,8 @@ fn expectBackward(comptime rules: grapheme.Rules, c: *const Case, want: []const 
             std.debug.print("line {d}: backward, got {d}..{d}, want {d}..{d}\n", .{ line, span.start.raw(), span.end.raw(), c.offsets[i], c.offsets[end] });
             return error.TestUnexpectedResult;
         }
-        // Forward from the boundary, the cluster is the same.
-        if (!grapheme.boundaryAfter(text, span.start, rules).eql(span.end)) return error.TestUnexpectedResult;
+        // Forward from the boundary, the segment is the same.
+        if (!segments.boundaryAfter(text, span.start).eql(span.end)) return error.TestUnexpectedResult;
     }
     try std.testing.expectEqual(null, it.prevSpan());
     // From every byte offset, the boundary before is the last one before it.
@@ -118,7 +134,7 @@ fn expectBackward(comptime rules: grapheme.Rules, c: *const Case, want: []const 
             while (j > 0 and !want[j]) j -= 1;
             last = c.offsets[j];
         }
-        const got = grapheme.boundaryBefore(text, .fromRaw(offset), rules);
+        const got = segments.boundaryBefore(text, .fromRaw(offset));
         if (!got.eql(.fromRaw(last))) {
             std.debug.print("line {d}: boundaryBefore({d}) = {d}, want {d}\n", .{ line, offset, got.raw(), last });
             return error.TestUnexpectedResult;
@@ -129,7 +145,7 @@ fn expectBackward(comptime rules: grapheme.Rules, c: *const Case, want: []const 
 fn graphemeCase(c: *const Case, line: usize) !void {
     var it: grapheme.Iterator(.{}) = .init(c.bytes());
     try expectSegments(c, &it, line);
-    try expectBackward(.{}, c, c.boundary[0 .. c.count + 1], line);
+    try expectBackward(Clusters(.{}), c, c.boundary[0 .. c.count + 1], line);
     // The breaker over code points agrees with the iterator.
     var b: grapheme.Breaker(.{}) = .{};
     for (c.code_points[0..c.count], 0..) |cp, i| {
@@ -160,7 +176,7 @@ fn modifierCase(c: *const Case, line: usize) !void {
         }
     }
     boundaries[c.count] = true;
-    try expectBackward(.{ .modifiers = .after_base }, c, boundaries[0 .. c.count + 1], line);
+    try expectBackward(Clusters(.{ .modifiers = .after_base }), c, boundaries[0 .. c.count + 1], line);
 }
 
 test "GraphemeBreakTest.txt under the emoji modifier tailoring, forward and backward" {
@@ -176,7 +192,7 @@ fn noControlCase(c: *const Case, line: usize) !void {
     };
     var it: grapheme.Iterator(.{ .controls = .as_other }) = .init(c.bytes());
     try expectSegments(c, &it, line);
-    try expectBackward(.{ .controls = .as_other }, c, c.boundary[0 .. c.count + 1], line);
+    try expectBackward(Clusters(.{ .controls = .as_other }), c, c.boundary[0 .. c.count + 1], line);
 }
 
 test "GraphemeBreakTest.txt with controls read as Other, forward and backward" {
@@ -186,9 +202,10 @@ test "GraphemeBreakTest.txt with controls read as Other, forward and backward" {
 fn wordCase(c: *const Case, line: usize) !void {
     var it: word.Iterator = .init(c.bytes());
     try expectSegments(c, &it, line);
+    try expectBackward(word, c, c.boundary[0 .. c.count + 1], line);
 }
 
-test "WordBreakTest.txt, every line" {
+test "WordBreakTest.txt, every line, forward and backward" {
     const cases = try eachLine(ucd.word_break_test, wordCase);
     try std.testing.expectEqual(1944, cases);
 }
@@ -196,9 +213,10 @@ test "WordBreakTest.txt, every line" {
 fn sentenceCase(c: *const Case, line: usize) !void {
     var it: sentence.Iterator = .init(c.bytes());
     try expectSegments(c, &it, line);
+    try expectBackward(sentence, c, c.boundary[0 .. c.count + 1], line);
 }
 
-test "SentenceBreakTest.txt, every line" {
+test "SentenceBreakTest.txt, every line, forward and backward" {
     const cases = try eachLine(ucd.sentence_break_test, sentenceCase);
     try std.testing.expectEqual(512, cases);
 }

@@ -19,6 +19,7 @@ pub fn main() !void {
     try columns();
     cursor();
     words();
+    stepping();
     properties();
     stream();
     lines();
@@ -87,6 +88,21 @@ fn words() void {
     var sentences = xenoglyph.sentences("It works. Mr. Smith agrees? Yes.");
     std.debug.assert(std.mem.eql(u8, sentences.next().?, "It works. "));
     // --- README:words ---
+}
+
+fn stepping() void {
+    // --- README:stepping ---
+    const text = "Open file.txt, please. Thanks!";
+    // The word under a pointer, from any byte of it.
+    const under = xenoglyph.word.spanAt(text, .fromRaw(8)).?;
+    std.debug.assert(std.mem.eql(u8, under.of(text), "file.txt"));
+    // The word left of a cursor, over what is no word.
+    var it: xenoglyph.word.Iterator = .initAt(text, .fromRaw(15));
+    while (it.prev()) |segment| if (xenoglyph.word.isWordLike(segment)) break;
+    std.debug.assert(it.offset().eql(.fromRaw(5)));
+    // The sentence a byte is in, and where it starts.
+    std.debug.assert(xenoglyph.sentence.boundaryBefore(text, .fromRaw(text.len)).eql(.fromRaw(23)));
+    // --- README:stepping ---
 }
 
 fn properties() void {

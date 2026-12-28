@@ -127,6 +127,25 @@ std.debug.assert(std.mem.eql(u8, sentences.next().?, "It works. "));
 ```
 <!-- END GENERATED -->
 
+Both backward, and from any offset:
+
+<!-- BEGIN GENERATED zig build docs -- stepping -->
+```zig
+const xenoglyph = @import("xenoglyph");
+
+const text = "Open file.txt, please. Thanks!";
+// The word under a pointer, from any byte of it.
+const under = xenoglyph.word.spanAt(text, .fromRaw(8)).?;
+std.debug.assert(std.mem.eql(u8, under.of(text), "file.txt"));
+// The word left of a cursor, over what is no word.
+var it: xenoglyph.word.Iterator = .initAt(text, .fromRaw(15));
+while (it.prev()) |segment| if (xenoglyph.word.isWordLike(segment)) break;
+std.debug.assert(it.offset().eql(.fromRaw(5)));
+// The sentence a byte is in, and where it starts.
+std.debug.assert(xenoglyph.sentence.boundaryBefore(text, .fromRaw(text.len)).eql(.fromRaw(23)));
+```
+<!-- END GENERATED -->
+
 Properties are one lookup each:
 
 <!-- BEGIN GENERATED zig build docs -- properties -->
@@ -366,6 +385,14 @@ is kept for every position it covers, so every pass is linear in the text.
 For each pair of word classes a table in `word.zig` holds the answer, or that it
 depends on more context, and the suite asks the rules every entry again; most
 pairs are a table read.
+
+Backward they are the same boundaries, by the same rules, and stepping back over
+a whole text is linear too. A word boundary is decided from the two characters
+beside it and, where those do not settle it, the class before them, what WB4
+ignores passed over; regional indicators are counted once for a run. A sentence
+can only end after a paragraph separator or after what follows a terminator, so
+the text is read back to one of them and forward again through what follows it.
+`boundaryBefore` and `spanAt` take any offset, inside a character too.
 
 The default rules do not keep every word and sentence boundary on a cluster
 boundary: a word boundary falls inside a cluster after a Prepend (`U+0600`), before
@@ -744,6 +771,8 @@ that writes takes its `*std.Io.Writer` first.
 | `width.prefix(text, room, options)`, `width.suffix(text, room, options)` | The longest start or end that fits `room` columns, in whole clusters, and its columns |
 | `width.fit(writer, text, columns, how, options)` | Writes a text in a field of `columns`: cut at either end, with a mark, or filled with spaces |
 | `word.boundaryAfter(text, start)`, `sentence.boundaryAfter(text, start)` | Where the segment that starts at a boundary ends; the end of the text at its end |
+| `word.spanAt(text, offset)`, `sentence.spanAt(text, offset)` | The word or sentence that holds a byte (a double click); null where there is no byte |
+| `word.boundaryBefore(text, offset)`, `sentence.boundaryBefore(text, offset)`, `prev()` and `initAt` on their iterators | The last boundary before any offset; stepping back a segment at a time |
 | `generalCategory`, `script`, `scriptExtensions`, `eastAsianWidth` | General_Category, Script, Script_Extensions (sorted), East_Asian_Width |
 | `graphemeBreak`, `indicConjunctBreak`, `wordBreak`, `sentenceBreak`, `lineBreak` | The break classes of UAX #29 and UAX #14 |
 | `emoji(cp)` | Emoji, Emoji_Presentation, Emoji_Modifier, Emoji_Modifier_Base, Emoji_Component, Extended_Pictographic, and whether it has emoji variation sequences |
@@ -841,7 +870,7 @@ through the iterator, `write`, `isNormalized` and the quick check), through the
 iterators and, for graphemes, a code point at a time through a `Breaker` too.
 GraphemeBreakTest.txt read backward gives exactly its boundaries, under each
 tailoring as forward: by `prev` from the end, and by `boundaryBefore` from
-every byte offset. With `.after_base` modifiers every line holds with a
+every byte offset; so do WordBreakTest.txt and SentenceBreakTest.txt. With `.after_base` modifiers every line holds with a
 boundary added before a skin tone that follows no modifier base, and with
 `.as_other` controls every line that has no control, CR or LF holds unchanged.
 Every one of the 5,244 sequences of emoji-test.txt is one cluster under both
@@ -947,7 +976,8 @@ words, sentences and lines (mandatory breaks included) must be what a second
 implementation that decides each position from the whole text by the rules in
 order finds; clusters read backward, from every byte offset and by `prev`, and
 forward from any boundary, are the ones read from the start, on that text and on
-text dense in the runs the backward rules read context from; segments cover the
+text dense in the runs the backward rules read context from, and so are words and
+sentences, and the one `spanAt` gives at every byte; segments cover the
 text and fall on code point boundaries; a string's width is the sum of its
 clusters'; cut to any width from either end it keeps as many clusters as fit;
 and decoding agrees with std on well-formed UTF-8 and takes the
