@@ -217,7 +217,36 @@ fn optionsOf(case: *shakedown.Case) collation.Options {
         .case_first = gen.oneOf(case.source, @FieldType(collation.Options, "case_first"), &.{ .off, .upper, .lower }),
         .case_level = gen.boolean(case.source),
         .numeric = gen.boolean(case.source),
+        .backwards = gen.boolean(case.source),
     };
+}
+
+test "accents weigh from the end of a text under backwards, however long it is" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const gpa = arena.allocator();
+    const o: collation.Options = .{ .strength = .secondary, .backwards = true };
+    // Without it the first accent decides, with it the last.
+    const forward = [_][]const u8{ "cote", "cot\u{e9}", "c\u{f4}te", "c\u{f4}t\u{e9}" };
+    const backward = [_][]const u8{ "cote", "c\u{f4}te", "cot\u{e9}", "c\u{f4}t\u{e9}" };
+    for (forward[0..3], forward[1..]) |a, b| try std.testing.expectEqual(std.math.Order.lt, collation.compare(a, b, .{}));
+    for (backward[0..3], backward[1..]) |a, b| try std.testing.expectEqual(std.math.Order.lt, collation.compare(a, b, o));
+    // Texts of many times the weights a key's writer holds at once, with an
+    // accent on one letter: the later the accent, the greater.
+    var previous: ?[]const u8 = null;
+    var key: ?[]const u8 = null;
+    for ([_]usize{ 0, 1, 63, 64, 65, 127, 200, 499, 999 }) |accented| {
+        var text: std.ArrayList(u8) = .empty;
+        for (0..1000) |i| try text.appendSlice(gpa, if (i == accented) "e\u{301}" else "e");
+        var written: std.Io.Writer.Allocating = .init(gpa);
+        try collation.sortKey(&written.writer, text.items, o);
+        if (previous) |p| {
+            try std.testing.expectEqual(std.math.Order.lt, collation.compare(p, text.items, o));
+            try std.testing.expectEqual(std.math.Order.lt, std.mem.order(u8, key.?, written.written()));
+        }
+        previous = text.items;
+        key = written.written();
+    }
 }
 
 fn keysAgree(_: void, case: *shakedown.Case) anyerror!void {

@@ -1,7 +1,7 @@
 //! Unicode text handling, from the Unicode Character Database 18.0.0:
 //! grapheme, word and sentence segmentation (UAX #29), line breaking (UAX
 //! #14), normalization (UAX #15), case, bidirectional text (UAX #9), collation
-//! in CLDR's root order (UTS #10), the security mechanisms of UTS #39,
+//! in CLDR's root order or a language's (UTS #10), the security mechanisms of UTS #39,
 //! terminal cell widths and character properties; internationalized domain
 //! names (UTS #46, IDNA2008) and Punycode; and the WHATWG Encoding Standard's
 //! encodings. Nothing allocates.
@@ -22,6 +22,7 @@ pub const punycode = @import("punycode.zig");
 pub const bidi = @import("bidi.zig");
 pub const encoding = @import("encoding.zig");
 pub const collation = @import("collation.zig");
+pub const tailoring = @import("tailoring.zig");
 pub const security = @import("security.zig");
 
 /// A number of bytes: a length, or an offset into a text.

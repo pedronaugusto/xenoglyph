@@ -26,6 +26,7 @@ pub fn main() !void {
     bidirectional();
     try encodings();
     try collating();
+    try tailored();
     checking();
     try transform();
 }
@@ -238,6 +239,17 @@ fn collating() !void {
     try xenoglyph.collation.sortKey(&w, "c\u{f4}te", .{});
     std.debug.assert(w.buffered().len > 0);
     // --- README:collation ---
+}
+
+fn tailored() !void {
+    // --- README:tailoring ---
+    // Spanish has a letter ñ after n; the rules are CLDR's, or your own.
+    var room: xenoglyph.tailoring.Room(8) = .{};
+    const spanish = try xenoglyph.tailoring.parse("&N<\u{f1}<<<\u{d1}", room.buffers(), null);
+    const compare = xenoglyph.collation.compare;
+    std.debug.assert(compare("ca\u{f1}a", "canto", .{}) == .lt);
+    std.debug.assert(compare("ca\u{f1}a", "canto", spanish.options()) == .gt);
+    // --- README:tailoring ---
 }
 
 fn checking() void {

@@ -1,8 +1,9 @@
 //! Collation: the Unicode Collation Algorithm (UTS #10) with CLDR's root
 //! collation (CLDR 49, UCA 18.0.0), the order a language with no tailoring
-//! sorts in. `compare` orders two texts and `sortKey` writes bytes that
-//! compare as their texts do; neither allocates. Input is any UTF-8, read in
-//! NFD (UTS #10 step 1), ill-formed bytes as U+FFFD.
+//! sorts in, or that order as a `Tailoring` changes it, which `tailoring.zig`
+//! reads from a language's rules. `compare` orders two texts and `sortKey`
+//! writes bytes that compare as their texts do; neither allocates. Input is
+//! any UTF-8, read in NFD (UTS #10 step 1), ill-formed bytes as U+FFFD.
 const std = @import("std");
 const aegis = @import("aegis");
 const data = @import("data.zig");
@@ -47,31 +48,164 @@ pub const Options = struct {
     /// A run of decimal digits, however long, weighs as the number it writes
     /// ("2" < "10"), leading zeros aside (CLDR's `kn`).
     numeric: bool = false,
+    /// At the secondary level, the accents from the end of the text: "côte"
+    /// before "coté", as Canadian French sorts them (CLDR's `backwards 2`).
+    backwards: bool = false,
+    /// The order of a language, where it is not the root's. It stays the
+    /// caller's, and must outlive the call. `Tailoring.options` gives it
+    /// with the settings its rules ask for.
+    tailoring: ?*const Tailoring = null,
 };
 
-/// One collation element as the levels read it. A primary weight is the
-/// table's 16 bits in the high half; the low half is nonzero only in the
-/// elements of a number, under `numeric`.
+/// One collation element as the levels read it. Each weight is the root
+/// table's in the high half; the low half is the place a tailoring gives after
+/// that weight, or in the elements of a number, under `numeric`, tells them
+/// apart. Otherwise it is 0.
 pub const Element = struct {
     primary: u32,
-    secondary: u16,
-    tertiary: u8,
+    secondary: u32,
+    tertiary: u32,
     variable: bool,
+    case: Case = .of_weight,
+
+    /// The case the case level and `case_first` read.
+    pub const Case = enum {
+        /// What the tertiary weight says, as for every element of the root.
+        of_weight,
+        lower,
+        /// Of a tailored sequence with both: "Ch".
+        mixed,
+        upper,
+    };
+
+    /// The secondary and tertiary weight of an element with nothing special.
+    pub const common_secondary: u32 = 0x20 << 16;
+    pub const common_tertiary: u32 = 0x02 << 16;
 
     fn unpack(e: u32) Element {
         return .{
             .primary = e & 0xffff0000,
-            .secondary = @intCast((e >> 7) & 0x1ff),
-            .tertiary = @intCast((e >> 2) & 0x1f),
+            .secondary = ((e >> 7) & 0x1ff) << 16,
+            .tertiary = ((e >> 2) & 0x1f) << 16,
             .variable = e & 1 != 0,
         };
+    }
+
+    /// The case, read from the tertiary weight where that says it.
+    pub fn cased(e: Element) Case {
+        if (e.case != .of_weight) return e.case;
+        return if (upper(@intCast(e.tertiary >> 16))) .upper else .lower;
+    }
+
+    /// Whether this is the second element of an implicit weight: a primary
+    /// alone, which goes on from the first's and is no character's own.
+    pub fn continues(e: Element) bool {
+        return e.primary != 0 and e.secondary == 0;
+    }
+};
+
+/// The one element `cp` alone has in the root table, or null where it has
+/// several or no entry.
+pub fn rootElement(cp: u21) ?Element {
+    const value = tables.collation.get(cp);
+    if (value & 2 != 0) return Element.unpack(value & ~@as(u32, 2));
+    if ((value >> 2) & 0x1f != 1) return null;
+    return Element.unpack(tables.elements[value >> 7]);
+}
+
+/// A language's order as changes to the root's: sequences of code points that
+/// weigh otherwise, and blocks of scripts that sort elsewhere. Made by
+/// `tailoring.parse`, in the caller's buffers.
+pub const Tailoring = struct {
+    /// Private: the sequences, in NFD, sorted by their code points; each once.
+    entries: []const Entry = &.{},
+    /// Private: what `Entry.key` and `Entry.elements` index.
+    code_points: []const u21 = &.{},
+    elements: []const Element = &.{},
+    /// Private: the ASCII characters any sequence holds.
+    ascii: std.bit_set.Static(128) = .empty,
+    /// Private: where `[reorder]` puts blocks of primary weights.
+    moves: aegis.bounded.Array(Move, max_moves) = .init,
+    /// Private: the settings the rules ask for.
+    asked: Options = .{},
+
+    /// The most code points a tailored sequence has, in NFD.
+    pub const max_sequence = 16;
+    /// The most scripts `[reorder]` names.
+    pub const max_scripts = 16;
+    /// The scripts named, and the blocks between them.
+    const max_moves = (2 * max_scripts) + 1;
+
+    /// A sequence and its elements, each a run of the arrays beside it.
+    pub const Entry = struct { key: u32, elements: u32, key_len: u8, elements_len: u8 };
+
+    /// The primary weights whose high half is from `first` up to `end`, moved
+    /// to begin at `to`.
+    pub const Move = struct { first: u16, end: u16, to: u16 };
+
+    /// The options the rules ask for (`[caseFirst upper]`, `[backwards 2]`),
+    /// with this tailoring: what the language sorts by. `t` must outlive them.
+    pub fn options(t: *const Tailoring) Options {
+        var o = t.asked;
+        o.tailoring = t;
+        return o;
+    }
+
+    fn keyOf(t: *const Tailoring, entry: Entry) []const u21 {
+        return t.code_points[entry.key..][0..entry.key_len];
+    }
+
+    /// The first of `range`, whose sequences are alike before `at`, with
+    /// `cp` or more there; one that ends before `at` has less.
+    fn firstAt(t: *const Tailoring, range: []const Entry, at: usize, cp: u21) usize {
+        var low: usize = 0;
+        var high: usize = range.len;
+        while (low < high) {
+            const mid = low + (high - low) / 2;
+            const key = t.keyOf(range[mid]);
+            if (at >= key.len or key[at] < cp) low = mid + 1 else high = mid;
+        }
+        return low;
+    }
+
+    /// The part of `range`, whose sequences are alike before `at`, with `cp`
+    /// there. The one that ends with it, if there is one, is the first.
+    fn narrowed(t: *const Tailoring, range: []const Entry, at: usize, cp: u21) []const Entry {
+        const rest = range[t.firstAt(range, at, cp)..];
+        return rest[0..t.firstAt(rest, at, cp + 1)];
+    }
+
+    /// Whether a sequence begins with `cp`.
+    fn begins(t: *const Tailoring, cp: u21) bool {
+        if (cp < 0x80 and !t.ascii.isSet(cp)) return false;
+        return t.narrowed(t.entries, 0, cp).len > 0;
+    }
+
+    fn find(t: *const Tailoring, sequence: []const u21) ?Entry {
+        var range = t.entries;
+        for (sequence, 0..) |cp, at| range = t.narrowed(range, at, cp);
+        return if (range.len > 0 and range[0].key_len == sequence.len) range[0] else null;
+    }
+
+    /// `e` with its primary weight where `[reorder]` puts it.
+    fn moved(t: *const Tailoring, e: Element) Element {
+        if (e.continues()) return e;
+        const high = e.primary >> 16;
+        for (t.moves.constItems()) |m| if (high >= m.first and high < m.end) {
+            var out = e;
+            out.primary = ((high - m.first + m.to) << 16) | (e.primary & 0xffff);
+            return out;
+        };
+        return e;
     }
 };
 
 /// The base weights of implicit primaries (UTS #10 §10.1.3).
-const han_core_base = 0xfb40;
+pub const han_core_base = 0xfb40;
 const han_other_base = 0xfb80;
-const unassigned_base = 0xfbc0;
+pub const unassigned_base = 0xfbc0;
+/// The first of the scripts whose weights are implicit but for Han's.
+pub const implicit_base = 0xfb00;
 
 /// The primary of the digit zero; every decimal digit's primary is zero's
 /// plus its value.
@@ -83,12 +217,12 @@ const zero_primary = Element.unpack(tables.collation.get('0') & ~@as(u32, 2)).pr
 /// SUPERSCRIPT ZERO, U+24EA CIRCLED DIGIT ZERO), as ICU's numeric
 /// primaries do. No character has a low half, so a number's never meets
 /// one's.
-const number_primary = zero_primary - (1 << 16);
+pub const number_primary = zero_primary - (1 << 16);
 
 /// An element of a number, `low` telling it from the others: never 0, which
 /// a character's primary has there.
 fn numberElement(low: u16) Element {
-    return .{ .primary = number_primary | low, .secondary = 0x20, .tertiary = 0x02, .variable = false };
+    return .{ .primary = number_primary | low, .secondary = Element.common_secondary, .tertiary = Element.common_tertiary, .variable = false };
 }
 
 /// The least count of digits that takes more than one element.
@@ -98,15 +232,23 @@ const long_count = 0xffff;
 /// matching looks through, as many as normalization orders at once.
 const window = 32;
 
+/// The most elements one sequence has: a text's own, or a tailored one.
+pub const max_elements = 32;
+
+/// What a sequence of code points weighs: a value of the root table, or a
+/// tailoring's entry.
+const Found = union(enum) { root: u32, tailored: Tailoring.Entry };
+
 /// The collation elements of a text, in order (UTS #10 steps 2 and 3).
 pub const Elements = struct {
     source: normalize.Iterator(.nfd),
     numeric: bool,
+    tailoring: ?*const Tailoring,
     /// Code points read ahead of where the elements are, the next first.
     ahead: [window + 2]u21 = undefined,
     ahead_len: usize = 0,
     /// Elements made and not yet given, the next at `pending_at`.
-    pending: [32]Element = undefined,
+    pending: [max_elements]Element = undefined,
     pending_at: usize = 0,
     pending_len: usize = 0,
     /// Under `numeric`, the digits of a number still to give: how many, and
@@ -114,15 +256,19 @@ pub const Elements = struct {
     number_left: usize = 0,
     number_head: ?u8 = null,
 
-    fn init(text: []const u8, options: Options) Elements {
-        return .{ .source = .init(text), .numeric = options.numeric };
+    /// The elements of `text`, by the `numeric` and `tailoring` of `options`;
+    /// the others are the levels', which read elements.
+    pub fn init(text: []const u8, options: Options) Elements {
+        return .{ .source = .init(text), .numeric = options.numeric, .tailoring = options.tailoring };
     }
 
-    fn next(e: *Elements) ?Element {
+    /// The next element, or null at the end; one an ignorable has is all 0.
+    pub fn next(e: *Elements) ?Element {
         while (true) {
             if (e.pending_at < e.pending_len) {
                 e.pending_at += 1;
-                return e.pending[e.pending_at - 1];
+                const element = e.pending[e.pending_at - 1];
+                return if (e.tailoring) |t| t.moved(element) else element;
             }
             if (e.number_left != 0) return e.nextDigits();
             const cp = e.read() orelse return null;
@@ -132,11 +278,13 @@ pub const Elements = struct {
                 e.number(value);
                 continue;
             };
-            var value = tables.collation.get(cp);
-            if (value & 2 == 0 and value & 1 != 0) value = e.contraction(cp, value);
-            if (value == 0) {
-                e.implicit(cp);
-            } else e.put(value);
+            const value = tables.collation.get(cp);
+            const tailored = if (e.tailoring) |t| t.begins(cp) else false;
+            const found: Found = if (tailored or startsContraction(value)) e.contraction(cp, value) else .{ .root = value };
+            switch (found) {
+                .root => |v| if (v == 0) e.implicit(cp) else e.put(v),
+                .tailored => |entry| e.putTailored(entry),
+            }
         }
     }
 
@@ -163,35 +311,44 @@ pub const Elements = struct {
         e.ahead_len -= 1;
     }
 
-    /// The elements of the longest contraction `starter` begins, contiguous
-    /// then extended by unblocked non-starters after it (UTS #10 S2.1), or
-    /// `own`, the starter's alone.
-    fn contraction(e: *Elements, starter: u21, own: u32) u32 {
-        var matched: [3]u21 = .{ starter, 0, 0 };
+    /// The longest contraction `starter` begins, contiguous then extended by
+    /// unblocked non-starters after it (UTS #10 S2.1), or `starter` alone,
+    /// whose value in the root table is `own`. Of two alike the tailoring's
+    /// is taken.
+    fn contraction(e: *Elements, starter: u21, own: u32) Found {
+        var matched: [Tailoring.max_sequence]u21 = undefined;
+        matched[0] = starter;
         var len: usize = 1;
-        var value = own & ~@as(u32, 1);
+        var found: Found = .{ .root = if (startsContraction(own)) own & ~@as(u32, 1) else own };
+        if (e.tailoring) |t| if (e.longestTailored(t, starter)) |entry| {
+            found = .{ .tailored = entry };
+            len = entry.key_len;
+        };
         // Contiguous: the longest of the next one or two code points.
-        var take: usize = 2;
-        while (take > 0) : (take -= 1) {
-            if (!e.fill(take)) continue;
-            if (suffix(starter, e.ahead[0..take])) |v| {
-                value = v;
-                @memcpy(matched[1 .. 1 + take], e.ahead[0..take]);
-                len = 1 + take;
-                for (0..take) |_| _ = e.read();
-                break;
+        if (startsContraction(own)) {
+            var take: usize = 2;
+            while (take >= len) : (take -= 1) {
+                if (!e.fill(take)) continue;
+                if (suffix(starter, e.ahead[0..take])) |v| {
+                    found = .{ .root = v };
+                    len = 1 + take;
+                    break;
+                }
             }
         }
+        @memcpy(matched[1..len], e.ahead[0 .. len - 1]);
+        for (1..len) |_| _ = e.read();
         // Discontiguous: each non-starter no code point between blocks.
+        const most: usize = if (e.tailoring == null) root_sequence else Tailoring.max_sequence;
         var at: usize = 0;
         var highest: u8 = 0;
-        while (len < matched.len and at < window and e.fill(at + 1)) {
+        while (len < most and at < window and e.fill(at + 1)) {
             const class = canonical.combiningClass(e.ahead[at]);
             if (class == 0) break;
             if (class > highest) {
                 matched[len] = e.ahead[at];
-                if (suffix(starter, matched[1 .. len + 1])) |v| {
-                    value = v;
+                if (e.sequence(matched[0 .. len + 1])) |v| {
+                    found = v;
                     len += 1;
                     e.drop(at);
                     continue;
@@ -200,7 +357,35 @@ pub const Elements = struct {
             }
             at += 1;
         }
-        return value;
+        return found;
+    }
+
+    /// The longest of the tailoring's sequences that the text has at
+    /// `starter`, read ahead only while one still can be.
+    fn longestTailored(e: *Elements, t: *const Tailoring, starter: u21) ?Tailoring.Entry {
+        var longest: ?Tailoring.Entry = null;
+        var range = t.narrowed(t.entries, 0, starter);
+        var len: usize = 1;
+        while (range.len > 0) : (len += 1) {
+            if (range[0].key_len == len) longest = range[0];
+            if (len == Tailoring.max_sequence or !e.fill(len)) break;
+            range = t.narrowed(range, len, e.ahead[len - 1]);
+        }
+        return longest;
+    }
+
+    /// What `code_points`, two or more, weigh together, if they do.
+    fn sequence(e: *const Elements, code_points: []const u21) ?Found {
+        if (e.tailoring) |t| if (t.find(code_points)) |entry| return .{ .tailored = entry };
+        if (code_points.len > root_sequence) return null;
+        return .{ .root = suffix(code_points[0], code_points[1..]) orelse return null };
+    }
+
+    fn putTailored(e: *Elements, entry: Tailoring.Entry) void {
+        const t = e.tailoring orelse aegis.assert.never("an entry is a tailoring's");
+        const run = t.elements[entry.elements..][0..entry.elements_len];
+        @memcpy(e.pending[0..run.len], run);
+        e.pending_len = run.len;
     }
 
     fn put(e: *Elements, value: u32) void {
@@ -235,7 +420,7 @@ pub const Elements = struct {
             high = base + (cp >> 15);
             low = (cp & 0x7fff) | 0x8000;
         }
-        e.pending[0] = .{ .primary = high << 16, .secondary = 0x20, .tertiary = 0x02, .variable = false };
+        e.pending[0] = .{ .primary = high << 16, .secondary = Element.common_secondary, .tertiary = Element.common_tertiary, .variable = false };
         e.pending[1] = .{ .primary = low << 16, .secondary = 0, .tertiary = 0, .variable = false };
         e.pending_len = 2;
     }
@@ -309,6 +494,15 @@ pub const Elements = struct {
     }
 };
 
+/// The most code points a contraction of the root table has.
+const root_sequence = 3;
+
+/// Whether a value of the root table is that of a code point that begins a
+/// contraction.
+fn startsContraction(value: u32) bool {
+    return value & 3 == 1;
+}
+
 /// The levels, in the order they decide.
 const Level = enum { primary, secondary, case, tertiary, quaternary };
 
@@ -338,6 +532,19 @@ fn Weights(comptime level: Level) type {
             return .{ .elements = .init(text, options), .options = options };
         }
 
+        /// How many weights are left; they are not taken.
+        fn count(w: *const Self) usize {
+            var copy = w.*;
+            var n: usize = 0;
+            while (copy.next()) |_| n += 1;
+            return n;
+        }
+
+        /// Takes `n` weights, which are there.
+        fn skip(w: *Self, n: usize) void {
+            for (0..n) |_| if (w.next() == null) aegis.assert.never("the weights skipped were counted");
+        }
+
         /// The next nonzero weight at the level, or null at the end.
         fn next(w: *Self) ?u32 {
             while (w.elements.next()) |e| {
@@ -359,17 +566,23 @@ fn Weights(comptime level: Level) type {
             return switch (level) {
                 .primary => e.primary,
                 .secondary => e.secondary,
-                .case => if (e.primary == 0 or e.tertiary == 0)
-                    0
-                else if (upper(e.tertiary) == (w.options.case_first == .upper)) 1 else 2,
-                .tertiary => if (e.tertiary == 0) 0 else switch (w.options.case_first) {
-                    .off => e.tertiary,
-                    .upper => (@as(u32, @intFromBool(!upper(e.tertiary))) << 5) | e.tertiary,
-                    .lower => (@as(u32, @intFromBool(upper(e.tertiary))) << 5) | e.tertiary,
-                },
+                .case => if (e.primary == 0 or e.tertiary == 0) 0 else 1 + caseRank(e, w.options),
+                .tertiary => if (e.tertiary == 0 or w.options.case_first == .off) e.tertiary else (caseRank(e, w.options) << 21) | e.tertiary,
                 .quaternary => if (e.primary == 0 and e.secondary == 0 and e.tertiary == 0) 0 else 0xffff0000,
             };
         }
+    };
+}
+
+/// Where an element's case comes among the cases, from 0. Mixed case is a
+/// tailoring's alone, and only with one is there a place for it between.
+fn caseRank(e: Element, options: Options) u32 {
+    const last: u32 = if (options.tailoring == null) 1 else 2;
+    const upper_first = options.case_first == .upper;
+    return switch (e.cased()) {
+        .mixed => 1,
+        .upper => if (upper_first) 0 else last,
+        .lower, .of_weight => if (upper_first) last else 0,
     };
 }
 
@@ -388,7 +601,8 @@ fn levels(options: Options) std.EnumSet(Level) {
 pub fn compare(a: []const u8, b: []const u8, options: Options) std.math.Order {
     // The same bytes weigh the same at every level.
     const shared = std.mem.findDiff(u8, a, b) orelse return .eq;
-    const start = lastOpening(a[0..shared]);
+    // Weighed from the end, what they share is not at one place in both.
+    const start = if (options.backwards) 0 else lastOpening(a[0..shared], options.tailoring);
     const rest_a = a[start..];
     const rest_b = b[start..];
     const set = levels(options);
@@ -410,11 +624,11 @@ pub fn compare(a: []const u8, b: []const u8, options: Options) std.math.Order {
 /// Where two texts that both begin with `shared` can be read from: its last
 /// byte that `opens`, or its start. What lies before weighs the same in
 /// both, at every level.
-fn lastOpening(shared: []const u8) usize {
+fn lastOpening(shared: []const u8, tailoring: ?*const Tailoring) usize {
     var at = shared.len;
     while (at > 0) {
         at -= 1;
-        if (opens(shared[at])) return at;
+        if (opens(shared[at], tailoring)) return at;
     }
     return 0;
 }
@@ -425,14 +639,18 @@ fn lastOpening(shared: []const u8) usize {
 /// neither decoding nor normalizing crosses the cut. No contraction holds
 /// ASCII past its first code point (the suite asks the table), and a letter
 /// ends a number. Its one element has a primary and is not variable, so
-/// `.shifted` weighs it, and what follows, without looking before it.
-fn opens(byte: u8) bool {
+/// `.shifted` weighs it, and what follows, without looking before it. A letter
+/// that a tailored sequence holds anywhere is none of these.
+fn opens(byte: u8, tailoring: ?*const Tailoring) bool {
     if (!std.ascii.isAlphabetic(byte)) return false;
-    const value = tables.collation.get(byte);
-    return value & 3 == 2 and value >> 16 != 0;
+    if (tailoring) |t| if (t.ascii.isSet(byte)) return false;
+    if (startsContraction(tables.collation.get(byte))) return false;
+    const element = rootElement(byte) orelse return false;
+    return !element.variable and element.primary != 0;
 }
 
 fn compareAt(comptime level: Level, a: []const u8, b: []const u8, options: Options) std.math.Order {
+    if (level == .secondary and options.backwards) return compareBackwards(a, b, options);
     var x: Weights(level) = .init(a, options);
     var y: Weights(level) = .init(b, options);
     while (true) {
@@ -443,45 +661,95 @@ fn compareAt(comptime level: Level, a: []const u8, b: []const u8, options: Optio
     }
 }
 
+/// `compareAt` the secondary level from the end of the texts: of two weights
+/// that differ the later decides, and of texts alike as far as the shorter
+/// goes the longer is greater. So the longer is read from where as many
+/// weights are left in both.
+fn compareBackwards(a: []const u8, b: []const u8, options: Options) std.math.Order {
+    const Accents = Weights(.secondary);
+    var x: Accents = .init(a, options);
+    var y: Accents = .init(b, options);
+    const m = x.count();
+    const n = y.count();
+    if (m > n) x.skip(m - n) else y.skip(n - m);
+    var order = std.math.order(m, n);
+    while (x.next()) |p| {
+        const q = y.next() orelse aegis.assert.never("as many weights are left in both");
+        if (p != q) order = std.math.order(p, q);
+    }
+    return order;
+}
+
 /// Writes the sort key of `text`: bytes that compare (as `std.mem.order`
 /// does) as `compare` orders their texts under the same options. Each
 /// level's weights in turn, a separator lower than any weight between
 /// levels; the identical level is the text's NFD in UTF-8.
+///
+/// Keys compare only with keys made under the same options; one made with a
+/// tailoring takes about twice the bytes.
 pub fn sortKey(w: *Writer, text: []const u8, options: Options) Writer.Error!void {
     const set = levels(options);
-    // A level of 16-bit weights ends with two zero bytes, one of 8-bit
-    // weights with one; the first has none before it.
+    // A level of weights of two bytes or more ends with two zero bytes, one
+    // of single bytes with one; the first has none before it.
     var separator: []const u8 = "";
     inline for (comptime std.enums.values(Level)) |level| if (set.contains(level)) {
-        const wide = level == .primary or level == .secondary or level == .quaternary;
         try w.writeAll(separator);
+        const wide = switch (level) {
+            .primary, .secondary, .quaternary => true,
+            .case => false,
+            .tertiary => options.tailoring != null,
+        };
         separator = if (wide) "\x00\x00" else "\x00";
         var weights: Weights(level) = .init(text, options);
-        while (weights.next()) |weight| {
-            if (!wide) {
-                try w.writeByte(@intCast(weight));
-            } else if (level == .secondary) {
-                try w.writeInt(u16, @intCast(weight), .big);
-            } else {
-                // A primary in the low half too only within a number, whose
-                // high half is `number_primary`'s: there both halves go.
-                try w.writeInt(u16, @intCast(weight >> 16), .big);
-                if (options.numeric and weight >> 16 == number_primary >> 16) try w.writeInt(u16, @truncate(weight), .big);
-            }
-        }
+        if (level == .secondary and options.backwards) {
+            try writeBackwards(w, &weights, weights.count());
+        } else while (weights.next()) |weight| try writeWeight(w, level, weight, options);
     };
     if (options.strength != .identical) return;
     try w.writeAll(separator);
     try normalize.write(w, .nfd, text);
 }
 
+/// Writes one weight of `level`. A tailoring can give a weight a low half
+/// anywhere, so with one both halves are written, always; without one only a
+/// number has it, whose high half, `number_primary`'s, says so.
+fn writeWeight(w: *Writer, comptime level: Level, weight: u32, options: Options) Writer.Error!void {
+    if (level == .case) return w.writeByte(@intCast(weight));
+    if (options.tailoring != null) return w.writeInt(u32, weight, .big);
+    if (level == .tertiary) return w.writeByte(@intCast(weight >> 16));
+    try w.writeInt(u16, @intCast(weight >> 16), .big);
+    if (level != .secondary and options.numeric and weight >> 16 == number_primary >> 16) try w.writeInt(u16, @truncate(weight), .big);
+}
+
+/// The weights `writeBackwards` holds at once.
+const reversed_at_once = 64;
+
+/// Writes the next `count` weights of `from` the last first. More than it
+/// holds are written by halves, the second first, each read again from where
+/// it starts: the text is read once for every doubling of its length, and the
+/// calls go no deeper than that.
+fn writeBackwards(w: *Writer, from: *const Weights(.secondary), count: usize) Writer.Error!void {
+    var weights = from.*;
+    if (count > reversed_at_once) {
+        const half = count / 2;
+        weights.skip(half);
+        try writeBackwards(w, &weights, count - half);
+        return writeBackwards(w, from, half);
+    }
+    var held: [reversed_at_once]u32 = undefined;
+    for (held[0..count]) |*h| h.* = weights.next() orelse aegis.assert.never("the weights written were counted");
+    var left = count;
+    while (left > 0) {
+        left -= 1;
+        try writeWeight(w, .secondary, held[left], from.options);
+    }
+}
+
 /// A decimal digit's value: a General_Category Nd code point whose one
 /// element weighs as a digit does.
 fn digitValue(cp: u21) ?u8 {
     if (properties.generalCategory(cp) != .decimal_number) return null;
-    const value = tables.collation.get(cp);
-    if (value & 2 == 0) return null;
-    const primary = Element.unpack(value & ~@as(u32, 2)).primary;
+    const primary = (rootElement(cp) orelse return null).primary;
     if (primary < zero_primary or primary > zero_primary + (9 << 16)) return null;
     return @intCast((primary - zero_primary) >> 16);
 }

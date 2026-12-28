@@ -7,7 +7,7 @@ folding and caseless matching, how many terminal cells text takes,
 internationalized domain names (UTS #46, and IDNA2008's validity as written)
 and Punycode, bidirectional text (UAX #9) for layout, the character properties
 those rest on, from the Unicode Character Database 18.0.0, collation in CLDR's
-root order (UTS #10), the security mechanisms of UTS #39 (confusables, mixed
+root order or a language's own (UTS #10), the security mechanisms of UTS #39 (confusables, mixed
 scripts, restriction levels and the spoof checks), and the legacy character
 encodings of the WHATWG Encoding Standard both ways. Nothing in it allocates,
 nothing holds global state, and every call builds for a target with no
@@ -310,6 +310,21 @@ std.debug.assert(w.buffered().len > 0);
 ```
 <!-- END GENERATED -->
 
+The order of a language, from its rules in CLDR's syntax:
+
+<!-- BEGIN GENERATED zig build docs -- tailoring -->
+```zig
+const xenoglyph = @import("xenoglyph");
+
+// Spanish has a letter ñ after n; the rules are CLDR's, or your own.
+var room: xenoglyph.tailoring.Room(8) = .{};
+const spanish = try xenoglyph.tailoring.parse("&N<\u{f1}<<<\u{d1}", room.buffers(), null);
+const compare = xenoglyph.collation.compare;
+std.debug.assert(compare("ca\u{f1}a", "canto", .{}) == .lt);
+std.debug.assert(compare("ca\u{f1}a", "canto", spanish.options()) == .gt);
+```
+<!-- END GENERATED -->
+
 Confusables, mixed scripts and the spoof checks of UTS #39:
 
 <!-- BEGIN GENERATED zig build docs -- security -->
@@ -516,10 +531,27 @@ NFD never reaches them.
 `alternate` (`.non_ignorable`, CLDR's default, or `.shifted`, which sets spaces
 and punctuation aside to the quaternary level; CLDR's variable top is the end
 of the punctuation), `case_first` (uppercase or lowercase first at the
-tertiary level), `case_level` (a level of case alone before the tertiary) and
+tertiary level), `case_level` (a level of case alone before the tertiary),
 `numeric` (a run of decimal digits, however long, weighs as its number, leading
 zeros aside, in any script, after everything below the digits and before what
-only looks like one, U+2070 SUPERSCRIPT ZERO, as ICU orders them).
+only looks like one, U+2070 SUPERSCRIPT ZERO, as ICU orders them), `backwards`
+(accents weigh from the end of the text, as in Canadian French) and `tailoring`.
+
+A tailoring is a language's order as changes to the root's.
+`tailoring.parse(rules, buffers, failed)` reads it from rules in CLDR's syntax
+(UTS #35, part 5): resets, `[before n]`, the relations `<`, `<<`, `<<<` and `=`,
+starred lists with ranges, expansions, `[last regular]`, `[reorder]` of scripts,
+and the settings that are options here, which `Tailoring.options` gives with the
+tailoring. The result lives in the caller's buffers; `tailoring.Room(n)` is a
+set of them for `n` sequences. A rule that is not read is refused as
+`error.Unsupported`: sequences after a prefix and `<<<<`, which Japanese uses,
+`[import]`, `[suppressContractions]`, `[maxVariable]` and the other positions,
+the groups of `[reorder]` that are no script, and scripts whose weights are
+implicit, Han aside. The rules of the languages are data, and not in this
+package. A tailored sequence weighs as the root's character it follows with a
+place after it in 16 bits the root leaves free, so whatever no rule names sorts
+as in the root; a sort key made with a tailoring has both halves, about twice
+the bytes, and compares only with keys of the same tailoring.
 
 ### Security
 
@@ -793,8 +825,10 @@ that writes takes its `*std.Io.Writer` first.
 | `encoding.decode(writer, e, bytes, options)`, `encoding.Decoder` | Bytes in an encoding to UTF-8, whole or in pieces; replacement or fatal errors, BOM sniffing |
 | `encoding.encode(writer, e, text, options)`, `encoding.Encoder` | UTF-8 to an encoding, whole or in pieces; HTML references or fatal errors for what it lacks |
 | `encoding.outputEncoding(e)`, `encoding.asciiCompatible(e)` | The encoding a form or URL is encoded in; whether ASCII is itself in it |
-| `collation.compare(a, b, options)` | How two texts sort in CLDR's root order (UTS #10) |
+| `collation.compare(a, b, options)` | How two texts sort in CLDR's root order or a tailoring's (UTS #10) |
 | `collation.sortKey(writer, text, options)` | Bytes that compare as the text sorts |
+| `tailoring.parse(rules, buffers, failed)`, `tailoring.Room(n)` | A language's order from its rules (UTS #35), as a `collation.Tailoring`; buffers for one |
+| `Tailoring.options()` | The collation options a language's rules ask for, with its tailoring |
 | `security.skeleton(writer, text, options, buffers)`, `security.Skeleton` | A text's skeleton (UTS #39 §4), as shown in a direction or in logical order |
 | `security.confusable(a, b, options, buffers)` | Whether two texts are confusable, and single-, mixed- or whole-script |
 | `security.resolvedScripts(text)`, `security.ScriptSet` | A text's resolved script set (§5.1) |
@@ -821,8 +855,8 @@ property's default, as an unassigned code point does.
   applying L3 (combining marks), which shapers do.
 - No Composition_Exclusion (Full_Composition_Exclusion is there) and no Unihan
   properties.
-- No collation tailorings (CLDR's per-language orders) and no backwards
-  secondary (French accents, a tailoring's setting), no locale data beyond the
+- No rules of the languages for `tailoring` (CLDR's per-language orders), no
+  locale data beyond the
   Lithuanian and Turkic casings, and no identifier syntax (UAX #31): `security`
   checks an identifier's characters and scripts, not its form.
 - No compatibility caseless match (D146): identifier caseless match covers
@@ -899,7 +933,10 @@ and their sort keys in the same order. On generated text dense in contractions,
 accents, digits, punctuation, ignorables and implicit weights, sort keys order
 as `compare` does under every combination of options, a level decides only
 where those before it were equal, canonically equivalent texts compare equal at
-every strength, and under `numeric` runs of digits order as their numbers.
+every strength, and under `numeric` runs of digits order as their numbers. What each
+kind of tailoring rule does is checked on the examples the languages' rules
+give, sort keys order as `compare` does under tailorings too, and any text given
+as rules is read or refused.
 Against ICU4C 78's root collator (normalization on), 3,000 generated strings
 sort the same under all 120 combinations of `strength`, `alternate`,
 `case_first`, `case_level` and `numeric`, checked by the digests in

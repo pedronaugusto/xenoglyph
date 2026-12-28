@@ -6,7 +6,21 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Breaking
+
+- `collation.Element` holds each weight in 32 bits, the root table's in the high half: `collation.Element.secondary` and
+  `collation.Element.tertiary` are `u32`, and `collation.Element.case` is new, with a default. Private state of
+  `collation.Elements` is new: `collation.Elements.tailoring`. `compare` and `sortKey` are called as before, and a sort
+  key without a tailoring has the same bytes.
+
 ### Added
+
+- Sorting in a language's order: `tailoring.parse(rules, buffers, failed)` reads rules in CLDR's syntax (UTS #35, part
+  5) into a `collation.Tailoring`, `tailoring.Room(n)` is the memory for one, `Options.tailoring` takes it, and
+  `Tailoring.options` gives it with the settings the rules ask for. The languages' rules are not in the package.
+- `collation.Options.backwards`: accents weigh from the end of the text, as in Canadian French.
+- `collation.Elements.init` and `next`, `collation.rootElement`: the collation elements of a text, and a code point's in
+  the root table.
 
 - `width.prefix(text, room, options)` and `width.suffix(text, room, options)`: the longest start or end of a text that
   fits a number of columns, in whole grapheme clusters, as a `width.Part` (its span and its columns).
