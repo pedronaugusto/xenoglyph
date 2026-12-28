@@ -82,6 +82,48 @@
       "imports": [
         "xenoglyph"
       ]
+    },
+    "zig build docs -- columns": {
+      "source": "examples/usage.zig",
+      "region": "columns",
+      "imports": [
+        "xenoglyph"
+      ]
+    },
+    "zig build docs -- stepping": {
+      "source": "examples/usage.zig",
+      "region": "stepping",
+      "imports": [
+        "xenoglyph"
+      ]
+    },
+    "zig build docs -- wrapping": {
+      "source": "examples/usage.zig",
+      "region": "wrapping",
+      "imports": [
+        "xenoglyph"
+      ]
+    },
+    "zig build docs -- guessing": {
+      "source": "examples/usage.zig",
+      "region": "guessing",
+      "imports": [
+        "xenoglyph"
+      ]
+    },
+    "zig build docs -- tailoring": {
+      "source": "examples/usage.zig",
+      "region": "tailoring",
+      "imports": [
+        "xenoglyph"
+      ]
+    },
+    "zig build docs -- finding": {
+      "source": "examples/usage.zig",
+      "region": "finding",
+      "imports": [
+        "xenoglyph"
+      ]
     }
   },
   "checks": ["check-freestanding"]

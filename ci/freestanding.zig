@@ -29,6 +29,20 @@ export fn xenoglyphFirstBoundary(text: [*]const u8, len: usize) usize {
     return (if (word.compare(sentence) == .gt) word else sentence).raw();
 }
 
+/// How many words and sentences there are from the end, and how long the word
+/// and the sentence that hold the byte at `at` are.
+export fn xenoglyphSegmentsBackward(text: [*]const u8, len: usize, at: usize) usize {
+    const bytes = text[0..len];
+    var n: usize = 0;
+    inline for (.{ xenoglyph.word, xenoglyph.sentence }) |segments| {
+        var it: segments.Iterator = .initAt(bytes, .fromRaw(len));
+        while (it.prevSpan()) |_| n += 1;
+        if (segments.spanAt(bytes, .fromRaw(at))) |span| n += span.len().raw();
+        n += segments.boundaryBefore(bytes, .fromRaw(at)).raw();
+    }
+    return n;
+}
+
 export fn xenoglyphWidth(text: [*]const u8, len: usize) usize {
     const both = xenoglyph.width.string(text[0..len], .{}).add(xenoglyph.width.string(text[0..len], .{ .method = .codepoint, .ambiguous = .wide })) catch return 0;
     return both.raw();
@@ -95,6 +109,16 @@ export fn xenoglyphClusterColumns(cluster: [*]const u8, len: usize) usize {
     return xenoglyph.width.cluster(cluster[0..len], .{}).raw();
 }
 
+/// The text in a field, and how much of each end of it would fit.
+export fn xenoglyphField(text: [*]const u8, len: usize, columns: usize, out: [*]u8, out_len: usize) isize {
+    const bytes = text[0..len];
+    const start = xenoglyph.width.prefix(bytes, .fromRaw(columns), .{}).span;
+    const end = xenoglyph.width.suffix(bytes, .fromRaw(columns), .{ .method = .codepoint }).span;
+    var w: std.Io.Writer = .fixed(out[0..out_len]);
+    _ = xenoglyph.width.fit(&w, bytes, .fromRaw(columns), .{ .mark = "\u{2026}", .pad = .around }, .{}) catch return -1;
+    return @intCast(w.buffered().len + start.len().raw() + end.len().raw());
+}
+
 export fn xenoglyphUtf8(text: [*]const u8, len: usize, out: [*]u8, out_len: usize) isize {
     const bytes = text[0..len];
     if (xenoglyph.utf8.printableAscii(bytes) or xenoglyph.utf8.wellFormed(bytes) == len) return @intCast(len);
@@ -112,6 +136,21 @@ export fn xenoglyphLines(text: [*]const u8, len: usize) usize {
     return n;
 }
 
+/// How many lines there are by each of CSS's choices.
+export fn xenoglyphStyledLines(text: [*]const u8, len: usize) usize {
+    var n: usize = 0;
+    inline for ([_]xenoglyph.line.Options{
+        .{ .strictness = .normal, .chinese_or_japanese = true },
+        .{ .strictness = .loose, .chinese_or_japanese = true },
+        .{ .words = .break_all },
+        .{ .words = .keep_all },
+    }) |options| {
+        var it: xenoglyph.line.Iterator(options) = .init(text[0..len]);
+        while (it.nextSpan()) |_| n += 1;
+    }
+    return n;
+}
+
 export fn xenoglyphNormalize(text: [*]const u8, len: usize, out: [*]u8, out_len: usize) isize {
     var w: std.Io.Writer = .fixed(out[0..out_len]);
     xenoglyph.normalize.write(&w, .nfc, text[0..len]) catch return -1;
@@ -122,6 +161,15 @@ export fn xenoglyphNormalize(text: [*]const u8, len: usize, out: [*]u8, out_len:
     if (!xenoglyph.normalize.equal(.nfkd, text[0..len], w.buffered())) return -4;
     if (!xenoglyph.normalize.isNormalized(.nfd, text[0..len])) return -2;
     return @intCast(w.buffered().len);
+}
+
+export fn xenoglyphUnaccented(text: [*]const u8, len: usize, out: [*]u8, out_len: usize) isize {
+    var w: std.Io.Writer = .fixed(out[0..out_len]);
+    xenoglyph.normalize.stripAccents(&w, text[0..len]) catch return -1;
+    var it: xenoglyph.normalize.Unaccented = .init(text[0..len]);
+    var n: usize = 0;
+    while (it.next()) |_| n += 1;
+    return @intCast(w.buffered().len + n);
 }
 
 export fn xenoglyphCodePoint(cp: u32, next: u32) usize {
@@ -139,6 +187,8 @@ export fn xenoglyphCase(text: [*]const u8, len: usize, out: [*]u8, out_len: usiz
     var w: std.Io.Writer = .fixed(out[0..out_len]);
     inline for (.{ .lower, .upper, .title, .fold }) |mapping| {
         xenoglyph.case.write(&w, mapping, text[0..len], .{ .language = .turkic }) catch return -1;
+        xenoglyph.case.write(&w, mapping, text[0..len], .{ .language = .dutch }) catch return -1;
+        xenoglyph.case.write(&w, mapping, text[0..len], .{ .language = .armenian }) catch return -1;
     }
     if (xenoglyph.case.equal(.default, text[0..len], "x", .{})) return -2;
     if (xenoglyph.case.equal(.canonical, text[0..len], "x", .{})) return -3;
@@ -212,11 +262,36 @@ export fn xenoglyphEncodingStream(encoding: u32, bytes: [*]const u8, len: usize,
     return @intCast(xenoglyph.encoding.name(e).len + back.buffered().len);
 }
 
+/// The most likely encoding's place in the list, and what the guess rests on.
+export fn xenoglyphGuess(bytes: [*]const u8, len: usize) u32 {
+    const guess = xenoglyph.guess.encoding(bytes[0..len], .{});
+    return @as(u32, @backingInt(guess.encoding)) * 1000 + @as(u32, @backingInt(guess.basis)) * 101 + guess.rating;
+}
+
 export fn xenoglyphCollation(a: [*]const u8, a_len: usize, b: [*]const u8, b_len: usize, out: [*]u8, out_len: usize) isize {
     const order = xenoglyph.collation.compare(a[0..a_len], b[0..b_len], .{ .numeric = true, .alternate = .shifted, .strength = .identical });
     var w: std.Io.Writer = .fixed(out[0..out_len]);
     xenoglyph.collation.sortKey(&w, a[0..a_len], .{ .case_level = true, .case_first = .upper }) catch return -1;
     return @as(isize, @backingInt(order)) * 1000 + @as(isize, @intCast(w.buffered().len));
+}
+
+/// Sorting by a language's rules, and finding by its letters.
+export fn xenoglyphTailored(rules: [*]const u8, rules_len: usize, text: [*]const u8, len: usize, needle: [*]const u8, needle_len: usize, out: [*]u8, out_len: usize) isize {
+    const collation = xenoglyph.collation;
+    var room: xenoglyph.tailoring.Room(32) = .{};
+    const language = xenoglyph.tailoring.parse(rules[0..rules_len], room.buffers(), null) catch return -1;
+    var options = language.options();
+    options.backwards = true;
+    var w: std.Io.Writer = .fixed(out[0..out_len]);
+    collation.sortKey(&w, text[0..len], options) catch return -2;
+    var n = w.buffered().len;
+    var found = collation.matches(text[0..len], needle[0..needle_len], options);
+    while (found.next()) |span| n += span.len().raw();
+    if (collation.find(text[0..len], needle[0..needle_len], .{ .strength = .primary }) != null) n += 1;
+    var elements: collation.Elements = .init(text[0..len], options);
+    while (elements.next()) |e| n += @intFromBool(e.cased() == .upper);
+    if (len > 0 and collation.rootElement(text[0]) == null) n += 1;
+    return @intCast(n);
 }
 
 export fn xenoglyphSecurity(a: [*]const u8, a_len: usize, b: [*]const u8, b_len: usize) isize {

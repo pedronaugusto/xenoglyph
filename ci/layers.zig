@@ -24,9 +24,10 @@ pub const layers: []const gantry.rules.Layer = &.{
         "src/bidi.zig",
         "src/encoding.zig",
     } },
-    .{ .name = "case", .patterns = &.{"src/case.zig"} },
+    .{ .name = "case and encoding guesses", .patterns = &.{ "src/case.zig", "src/guess.zig" } },
     .{ .name = "domain names", .patterns = &.{"src/idna.zig"} },
     .{ .name = "collation", .patterns = &.{"src/collation.zig"} },
+    .{ .name = "tailorings", .patterns = &.{"src/tailoring.zig"} },
     .{ .name = "security", .patterns = &.{"src/security.zig"} },
     .{ .name = "public", .patterns = &.{"src/xenoglyph.zig"} },
 };
