@@ -27,6 +27,7 @@ pub fn main() !void {
     try encodings();
     try collating();
     try tailored();
+    finding();
     checking();
     try transform();
 }
@@ -250,6 +251,18 @@ fn tailored() !void {
     std.debug.assert(compare("ca\u{f1}a", "canto", .{}) == .lt);
     std.debug.assert(compare("ca\u{f1}a", "canto", spanish.options()) == .gt);
     // --- README:tailoring ---
+}
+
+fn finding() void {
+    // --- README:finding ---
+    // Without case or accents; the match is a span of the text.
+    const text = "R\u{e9}sum\u{e9} of M. Stra\u{df}er";
+    const loose: xenoglyph.collation.Options = .{ .strength = .primary };
+    const found = xenoglyph.collation.find(text, "resume", loose).?;
+    std.debug.assert(std.mem.eql(u8, found.of(text), "R\u{e9}sum\u{e9}"));
+    std.debug.assert(xenoglyph.collation.find(text, "strasser", loose) != null);
+    std.debug.assert(xenoglyph.collation.find(text, "strasser", .{}) == null);
+    // --- README:finding ---
 }
 
 fn checking() void {

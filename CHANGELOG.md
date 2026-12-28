@@ -18,6 +18,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Sorting in a language's order: `tailoring.parse(rules, buffers, failed)` reads rules in CLDR's syntax (UTS #35, part
   5) into a `collation.Tailoring`, `tailoring.Room(n)` is the memory for one, `Options.tailoring` takes it, and
   `Tailoring.options` gives it with the settings the rules ask for. The languages' rules are not in the package.
+- Finding without case or accents: `collation.find(text, needle, options)` gives the first part of a text that is equal to
+  another at `Options.strength`, as a span of whole grapheme clusters, and `collation.matches` each in turn.
 - `collation.Options.backwards`: accents weigh from the end of the text, as in Canadian French.
 - `collation.Elements.init` and `next`, `collation.rootElement`: the collation elements of a text, and a code point's in
   the root table.

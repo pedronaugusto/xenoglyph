@@ -2,15 +2,20 @@
 //! collation (CLDR 49, UCA 18.0.0), the order a language with no tailoring
 //! sorts in, or that order as a `Tailoring` changes it, which `tailoring.zig`
 //! reads from a language's rules. `compare` orders two texts and `sortKey`
-//! writes bytes that compare as their texts do; neither allocates. Input is
-//! any UTF-8, read in NFD (UTS #10 step 1), ill-formed bytes as U+FFFD.
+//! writes bytes that compare as their texts do; `find` finds what `compare`
+//! calls equal, so without case or accents as the strength says. None of them
+//! allocates. Input is any UTF-8, read in NFD (UTS #10 step 1), ill-formed
+//! bytes as U+FFFD.
 const std = @import("std");
 const aegis = @import("aegis");
 const data = @import("data.zig");
+const domains = @import("domains.zig");
+const grapheme = @import("grapheme.zig");
 const normalize = @import("normalize.zig");
 const canonical = @import("canonical.zig");
 const properties = @import("properties.zig");
 
+const Span = domains.Span;
 const Writer = std.Io.Writer;
 const tables = data.collation;
 
@@ -524,8 +529,6 @@ fn Weights(comptime level: Level) type {
 
         elements: Elements,
         options: Options,
-        /// Whether the last element with a primary was variable, so that
-        /// the ignorables after it are ignored at every level.
         after_variable: bool = false,
 
         fn init(text: []const u8, options: Options) Self {
@@ -548,29 +551,33 @@ fn Weights(comptime level: Level) type {
         /// The next nonzero weight at the level, or null at the end.
         fn next(w: *Self) ?u32 {
             while (w.elements.next()) |e| {
-                const weight = w.weigh(e);
+                const weight = weigh(level, e, w.options, &w.after_variable);
                 if (weight != 0) return weight;
             }
             return null;
         }
+    };
+}
 
-        fn weigh(w: *Self, e: Element) u32 {
-            if (w.options.alternate == .shifted) {
-                if (e.variable and e.primary != 0) {
-                    w.after_variable = true;
-                    return if (level == .quaternary) e.primary else 0;
-                }
-                if (e.primary == 0 and w.after_variable) return 0;
-                if (e.primary != 0) w.after_variable = false;
-            }
-            return switch (level) {
-                .primary => e.primary,
-                .secondary => e.secondary,
-                .case => if (e.primary == 0 or e.tertiary == 0) 0 else 1 + caseRank(e, w.options),
-                .tertiary => if (e.tertiary == 0 or w.options.case_first == .off) e.tertiary else (caseRank(e, w.options) << 21) | e.tertiary,
-                .quaternary => if (e.primary == 0 and e.secondary == 0 and e.tertiary == 0) 0 else 0xffff0000,
-            };
+/// What `e` weighs at `level`, 0 where nothing. `after_variable`, which one
+/// text's elements share, says whether the last element with a primary was
+/// variable, so that the ignorables after it are ignored at every level; more
+/// than one level may ask for the same element.
+fn weigh(comptime level: Level, e: Element, options: Options, after_variable: *bool) u32 {
+    if (options.alternate == .shifted) {
+        if (e.variable and e.primary != 0) {
+            after_variable.* = true;
+            return if (level == .quaternary) e.primary else 0;
         }
+        if (e.primary == 0 and after_variable.*) return 0;
+        if (e.primary != 0) after_variable.* = false;
+    }
+    return switch (level) {
+        .primary => e.primary,
+        .secondary => e.secondary,
+        .case => if (e.primary == 0 or e.tertiary == 0) 0 else 1 + caseRank(e, options),
+        .tertiary => if (e.tertiary == 0 or options.case_first == .off) e.tertiary else (caseRank(e, options) << 21) | e.tertiary,
+        .quaternary => if (e.primary == 0 and e.secondary == 0 and e.tertiary == 0) 0 else 0xffff0000,
     };
 }
 
@@ -744,6 +751,126 @@ fn writeBackwards(w: *Writer, from: *const Weights(.secondary), count: usize) Wr
         try writeWeight(w, .secondary, held[left], from.options);
     }
 }
+
+/// The first part of `text` that is `needle` at the strength of `options`, or
+/// null; `matches` gives them all, and says what is one.
+pub fn find(text: []const u8, needle: []const u8, options: Options) ?Span {
+    var it = matches(text, needle, options);
+    return it.next();
+}
+
+/// The parts of `text` that are `needle` at the strength of `options`, from
+/// the first on, none across another: at `.primary` without regard to case or
+/// accents, at `.secondary` to case alone.
+///
+/// A match is whole grapheme clusters, whose collation elements at the levels
+/// asked for are the needle's one by one. So "ss" is found in "ß" and not in
+/// a half of it, and with a tailoring "n" is not found in a Spanish "ñ".
+/// What has no weight there is passed over within a match (a soft hyphen, and
+/// spaces and punctuation under `.shifted`), and no match begins or ends with
+/// it; a needle of nothing else, or an empty one, is found nowhere. Each
+/// cluster is weighed alone, so a letter is found inside a contraction of
+/// several clusters ("c" in a Slovak "ch", a Thai consonant after its vowel).
+/// `.identical` asks for canonical equivalence and passes over nothing.
+/// `numeric` and `backwards` say how texts sort, and have no part here.
+///
+/// The time is that of `text` once where few places begin as the needle does,
+/// and at worst its length times the needle's.
+pub fn matches(text: []const u8, needle: []const u8, options: Options) Matches {
+    return .{ .text = text, .needle = needle, .options = options };
+}
+
+/// What `matches` gives; `next` is the next match, or null after the last.
+pub const Matches = struct {
+    text: []const u8,
+    needle: []const u8,
+    options: Options,
+    /// Private: where the next match is looked for, always between clusters.
+    at: usize = 0,
+
+    pub fn next(m: *Matches) ?Span {
+        var wanted: Keys = .init(m.needle, m.options);
+        const first = wanted.next() orelse return null;
+        while (m.at < m.text.len) {
+            const start = m.at;
+            var here: Keys = .init(m.text[start..], m.options);
+            const key = here.next() orelse return null;
+            // The clusters before the first with a weight begin no match.
+            m.at = start + here.end;
+            if (!std.mem.eql(u32, &key, &first)) continue;
+            const end = follows(here, wanted) orelse continue;
+            m.at = start + end;
+            return .fromRaw(start + here.start, start + end);
+        }
+        return null;
+    }
+
+    /// Whether `text` goes on as `needle` does, each read up to where they
+    /// have agreed, and to the end of a cluster: where that is, or null.
+    fn follows(text: Keys, needle: Keys) ?usize {
+        var t = text;
+        var n = needle;
+        while (n.next()) |want| {
+            const have = t.next() orelse return null;
+            if (!std.mem.eql(u32, &have, &want)) return null;
+        }
+        return if (t.inCluster() == null) t.end else null;
+    }
+};
+
+/// The weights of a collation element at every level, 0 at those not asked
+/// for; under `.identical` a code point of the NFD.
+const Key = [std.enums.values(Level).len]u32;
+
+/// The keys of a text that are not all 0, each cluster weighed alone.
+const Keys = struct {
+    clusters: grapheme.Iterator(.{}),
+    options: Options,
+    set: std.EnumSet(Level),
+    /// The cluster the last key is of.
+    start: usize = 0,
+    end: usize = 0,
+    source: Source = .none,
+    after_variable: bool = false,
+
+    const Source = union(enum) { none, elements: Elements, code_points: normalize.Iterator(.nfd) };
+
+    fn init(text: []const u8, options: Options) Keys {
+        var o = options;
+        o.numeric = false;
+        return .{ .clusters = .init(text), .options = o, .set = levels(o) };
+    }
+
+    fn next(k: *Keys) ?Key {
+        while (true) {
+            if (k.inCluster()) |key| return key;
+            const cluster = k.clusters.next() orelse return null;
+            k.start = k.end;
+            k.end += cluster.len;
+            k.source = if (k.options.strength == .identical) .{ .code_points = .init(cluster) } else .{ .elements = .init(cluster, k.options) };
+        }
+    }
+
+    /// The next key of the cluster being read, or null at its end.
+    fn inCluster(k: *Keys) ?Key {
+        var key: Key = @splat(0);
+        switch (k.source) {
+            .none => return null,
+            .code_points => |*it| {
+                // No code point is 0 here: U+0000 is found as any other.
+                key[0] = 1 + @as(u32, it.next() orelse return null);
+                return key;
+            },
+            .elements => |*it| while (it.next()) |e| {
+                inline for (comptime std.enums.values(Level), &key) |level, *weight| {
+                    if (k.set.contains(level)) weight.* = weigh(level, e, k.options, &k.after_variable);
+                }
+                if (!std.mem.allEqual(u32, &key, 0)) return key;
+            },
+        }
+        return null;
+    }
+};
 
 /// A decimal digit's value: a General_Category Nd code point whose one
 /// element weighs as a digit does.

@@ -181,6 +181,7 @@ test "every option set orders the interop strings as ICU4C's root collator does"
 }
 
 const shakedown = @import("shakedown");
+const grapheme = @import("../grapheme.zig");
 const normalize = @import("../normalize.zig");
 const gen = shakedown.gen;
 
@@ -247,6 +248,105 @@ test "accents weigh from the end of a text under backwards, however long it is" 
         previous = text.items;
         key = written.written();
     }
+}
+
+/// The matches of `needle` in `text`, joined by "|".
+fn expectMatches(want: []const u8, text: []const u8, needle: []const u8, o: collation.Options) !void {
+    var buffer: [256]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buffer);
+    var it = collation.matches(text, needle, o);
+    var first = true;
+    while (it.next()) |span| {
+        if (!first) try w.writeByte('|');
+        first = false;
+        try w.writeAll(span.of(text));
+    }
+    try std.testing.expectEqualStrings(want, w.buffered());
+}
+
+test "finding without case, without accents, and exactly" {
+    const text = "R\u{e9}sum\u{e9}, resume, RE\u{301}SUME\u{301}";
+    try expectMatches("R\u{e9}sum\u{e9}|resume|RE\u{301}SUME\u{301}", text, "resume", .{ .strength = .primary });
+    try expectMatches("R\u{e9}sum\u{e9}|RE\u{301}SUME\u{301}", text, "r\u{e9}sum\u{e9}", .{ .strength = .secondary });
+    try expectMatches("resume", text, "resume", .{ .strength = .primary, .case_level = true });
+    try expectMatches("resume", text, "resume", .{});
+    // Canonically equivalent forms are the same.
+    try expectMatches("\u{e9}|\u{e9}", text, "e\u{301}", .{ .strength = .identical });
+    try expectMatches("RE\u{301}SUME\u{301}", text, "RESUME", .{ .strength = .primary, .case_level = true });
+    try std.testing.expectEqualStrings("resume", collation.find(text, "resume", .{}).?.of(text));
+    try std.testing.expect(collation.find(text, "resumes", .{ .strength = .primary }) == null);
+}
+
+test "a match is whole clusters, and none lies across another" {
+    try expectMatches("\u{df}|ss", "Stra\u{df}e, Strasse", "ss", .{ .strength = .primary });
+    try expectMatches("", "Stra\u{df}e", "s", .{ .strength = .primary, .case_level = true });
+    try expectMatches("aa|aa", "aaaaa", "aa", .{});
+    // An accent is no part to find a letter without, where accents count.
+    try expectMatches("", "e\u{301}", "e", .{ .strength = .secondary });
+    try expectMatches("e\u{301}", "e\u{301}", "e", .{ .strength = .primary });
+}
+
+test "what has no weight is passed over inside a match, and never begins or ends one" {
+    const o: collation.Options = .{ .strength = .primary, .alternate = .shifted };
+    try expectMatches("co-op|co op|coop", "-co-op- co op  coop.", "coop", o);
+    try expectMatches("co\u{ad}op", "\u{ad}co\u{ad}op\u{ad}", "coop", .{});
+    try expectMatches("co\u{ad}op", "co\u{ad}op coop", "co\u{ad}op", .{ .strength = .identical });
+    for ([_][]const u8{ "", "\u{ad}" }) |nothing| try expectMatches("", "a\u{ad}b", nothing, .{});
+    try expectMatches("", "a - b", "-", o);
+    try expectMatches("", "", "a", .{});
+}
+
+test "numbers and contractions are found by their parts" {
+    try expectMatches("1", "210", "1", .{ .numeric = true });
+    // Thai sorts a vowel written before its consonant after it.
+    try expectMatches("\u{e01}", "\u{e40}\u{e01}", "\u{e01}", .{});
+    try expectMatches("\u{e40}", "\u{e40}\u{e01}", "\u{e40}", .{});
+}
+
+/// Pieces no contraction crosses, so that a part of a text weighs as `compare`
+/// weighs it.
+const searched = [_][]const u8{ "a", "A", "\u{e1}", "a\u{301}", "s", "S", "\u{df}", "-", " ", "\u{ad}", "1", "\u{4e00}", "\xff" };
+
+/// Where the first match from `from` on lies, by asking `compare` of every
+/// part of the text that is whole clusters.
+fn firstEqual(text: []const u8, from: usize, needle: []const u8, o: collation.Options) ?[2]usize {
+    if (collation.compare(needle, "", o) == .eq) return null;
+    var starts: grapheme.Iterator(.{}) = .init(text[from..]);
+    while (starts.nextSpan()) |s| {
+        const start = from + s.start.raw();
+        if (collation.compare(text[start .. from + s.end.raw()], "", o) == .eq) continue;
+        var ends: grapheme.Iterator(.{}) = .init(text[start..]);
+        while (ends.nextSpan()) |e| {
+            const end = start + e.end.raw();
+            if (collation.compare(text[start..end], needle, o) == .eq) return .{ start, end };
+        }
+    }
+    return null;
+}
+
+fn findsWhatCompares(_: void, case: *shakedown.Case) anyerror!void {
+    var o = optionsOf(case);
+    var text: std.ArrayList(u8) = .empty;
+    for (0..gen.intRange(case.source, usize, 0, 12)) |_| try text.appendSlice(case.gpa, gen.oneOf(case.source, []const u8, &searched));
+    var needle: std.ArrayList(u8) = .empty;
+    for (0..gen.intRange(case.source, usize, 0, 3)) |_| try needle.appendSlice(case.gpa, gen.oneOf(case.source, []const u8, &searched));
+    case.note("text: {any}\nneedle: {any}", .{ text.items, needle.items });
+    var it = collation.matches(text.items, needle.items, o);
+    // How numbers and accents sort has no part in finding.
+    o.numeric = false;
+    o.backwards = false;
+    var from: usize = 0;
+    while (firstEqual(text.items, from, needle.items, o)) |want| {
+        const got = it.next() orelse return error.TestExpectedMatch;
+        try std.testing.expectEqual(want[0], got.start.raw());
+        try std.testing.expectEqual(want[1], got.end.raw());
+        from = want[1];
+    }
+    try std.testing.expect(it.next() == null);
+}
+
+test "what is found is what compare calls equal, the first and shortest" {
+    try shakedown.check(std.testing.allocator, {}, findsWhatCompares, .{ .cases = 4000 });
 }
 
 fn keysAgree(_: void, case: *shakedown.Case) anyerror!void {

@@ -7,7 +7,8 @@ folding and caseless matching, how many terminal cells text takes,
 internationalized domain names (UTS #46, and IDNA2008's validity as written)
 and Punycode, bidirectional text (UAX #9) for layout, the character properties
 those rest on, from the Unicode Character Database 18.0.0, collation in CLDR's
-root order or a language's own (UTS #10), the security mechanisms of UTS #39 (confusables, mixed
+root order or a language's own (UTS #10) and finding text without case or
+accents by it, the security mechanisms of UTS #39 (confusables, mixed
 scripts, restriction levels and the spoof checks), and the legacy character
 encodings of the WHATWG Encoding Standard both ways. Nothing in it allocates,
 nothing holds global state, and every call builds for a target with no
@@ -325,6 +326,22 @@ std.debug.assert(compare("ca\u{f1}a", "canto", spanish.options()) == .gt);
 ```
 <!-- END GENERATED -->
 
+Finding text without regard to case or accents:
+
+<!-- BEGIN GENERATED zig build docs -- finding -->
+```zig
+const xenoglyph = @import("xenoglyph");
+
+// Without case or accents; the match is a span of the text.
+const text = "R\u{e9}sum\u{e9} of M. Stra\u{df}er";
+const loose: xenoglyph.collation.Options = .{ .strength = .primary };
+const found = xenoglyph.collation.find(text, "resume", loose).?;
+std.debug.assert(std.mem.eql(u8, found.of(text), "R\u{e9}sum\u{e9}"));
+std.debug.assert(xenoglyph.collation.find(text, "strasser", loose) != null);
+std.debug.assert(xenoglyph.collation.find(text, "strasser", .{}) == null);
+```
+<!-- END GENERATED -->
+
 Confusables, mixed scripts and the spoof checks of UTS #39:
 
 <!-- BEGIN GENERATED zig build docs -- security -->
@@ -536,6 +553,17 @@ tertiary level), `case_level` (a level of case alone before the tertiary),
 zeros aside, in any script, after everything below the digits and before what
 only looks like one, U+2070 SUPERSCRIPT ZERO, as ICU orders them), `backwards`
 (accents weigh from the end of the text, as in Canadian French) and `tailoring`.
+
+`find(text, needle, options)` gives the first part of a text that `compare`
+would call equal to the needle at `strength`, and `matches` each in turn: at
+`.primary` without case and accents, at `.secondary` without case, and with
+`case_level` at `.primary` without accents alone. Text and needle are weighed a
+grapheme cluster at a time by the same elements, so a match is whole clusters,
+"ss" finds "ß", a language's own letters are found as such, and what has no
+weight (a soft hyphen, or punctuation under `.shifted`) is passed over inside a
+match and never at its ends. A search reads the text once where few places
+begin as the needle does; at worst it takes the text's length times the
+needle's.
 
 A tailoring is a language's order as changes to the root's.
 `tailoring.parse(rules, buffers, failed)` reads it from rules in CLDR's syntax
@@ -827,6 +855,7 @@ that writes takes its `*std.Io.Writer` first.
 | `encoding.outputEncoding(e)`, `encoding.asciiCompatible(e)` | The encoding a form or URL is encoded in; whether ASCII is itself in it |
 | `collation.compare(a, b, options)` | How two texts sort in CLDR's root order or a tailoring's (UTS #10) |
 | `collation.sortKey(writer, text, options)` | Bytes that compare as the text sorts |
+| `collation.find(text, needle, options)`, `collation.matches` | The first part of a text equal to another at a strength, without case or accents; each of them |
 | `tailoring.parse(rules, buffers, failed)`, `tailoring.Room(n)` | A language's order from its rules (UTS #35), as a `collation.Tailoring`; buffers for one |
 | `Tailoring.options()` | The collation options a language's rules ask for, with its tailoring |
 | `security.skeleton(writer, text, options, buffers)`, `security.Skeleton` | A text's skeleton (UTS #39 §4), as shown in a direction or in logical order |
@@ -936,7 +965,8 @@ where those before it were equal, canonically equivalent texts compare equal at
 every strength, and under `numeric` runs of digits order as their numbers. What each
 kind of tailoring rule does is checked on the examples the languages' rules
 give, sort keys order as `compare` does under tailorings too, and any text given
-as rules is read or refused.
+as rules is read or refused. What a search finds in generated text is, each
+time, the first and shortest run of clusters that `compare` calls equal.
 Against ICU4C 78's root collator (normalization on), 3,000 generated strings
 sort the same under all 120 combinations of `strength`, `alternate`,
 `case_first`, `case_level` and `numeric`, checked by the digests in

@@ -211,6 +211,16 @@ test "buffers too small in any one part are refused, and just enough are taken" 
     }
 }
 
+test "finding by a language's letters" {
+    var room: tailoring.Room(8) = .{};
+    const spanish = try tailoring.parse("&N<\u{f1}<<<\u{d1}[strength 1]", room.buffers(), null);
+    const text = "ma\u{f1}ana MANANA";
+    const found = collation.find(text, "manana", spanish.options()).?;
+    try std.testing.expectEqualStrings("MANANA", found.of(text));
+    try std.testing.expectEqual(0, collation.find(text, "manana", .{ .strength = .primary }).?.start.raw());
+    try std.testing.expectEqualStrings("ma\u{f1}ana", collation.find(text, "MA\u{d1}ANA", spanish.options()).?.of(text));
+}
+
 /// What the property below sorts: letters its rules place, alone and in
 /// sequences, others, marks, digits, and what the root contracts.
 const pieces = [_][]const u8{ "a", "c", "C", "s", "z", "d", "h", "H", "q", "\u{301}", "\u{308}", "\u{323}", "-", " ", "1", "02", "\u{431}", "\u{3b1}", "\u{4e00}", "\u{e40}", "\u{e01}", "\u{ad}", "\xff" };
