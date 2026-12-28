@@ -576,7 +576,7 @@ test "normal forms of any text, long runs of marks included, are the algorithm d
 }
 
 /// Letters with special casings and the marks their contexts read.
-const casing = [_]u21{ 'I', 'i', 'J', 0x130, 0x131, 0x307, 0x301, 0x323, 0x3a3, 0x3c3, 0x391, '.', ' ', 0xdf, 0x1e9e, 0xfb01, 0x149, 0x390, 0x1f88, 0x1c4, 0x1c5, 0x1c6, 0x12e, 0xcc, 0x345, 0x10d0, 0x1c90, 0x2c65, 0xa7c6 };
+const casing = [_]u21{ 'I', 'i', 'J', 0x130, 0x131, 0x307, 0x301, 0x323, 0x3a3, 0x3c3, 0x391, '.', ' ', 0xdf, 0x1e9e, 0xfb01, 0x149, 0x390, 0x1f88, 0x1c4, 0x1c5, 0x1c6, 0x12e, 0xcc, 0x345, 0x10d0, 0x1c90, 0x2c65, 0xa7c6, 'j', 0x587 };
 
 fn caseText(case: *shakedown.Case) ![]const u8 {
     var out: std.ArrayList(u8) = .empty;
@@ -604,7 +604,7 @@ fn caseOf(comptime mapping: xenoglyph.case.Mapping, gpa: std.mem.Allocator, byte
 fn caseMappings(_: void, case: *shakedown.Case) anyerror!void {
     const bytes = try caseText(case);
     case.note("text: {any}", .{bytes});
-    inline for (.{ .none, .turkic, .lithuanian }) |language| {
+    inline for (.{ .none, .turkic, .lithuanian, .dutch, .armenian }) |language| {
         const options: xenoglyph.case.Options = .{ .language = language };
         inline for (.{ .fold, .lower, .upper }) |mapping| {
             const once = try caseOf(mapping, case.gpa, bytes, options);

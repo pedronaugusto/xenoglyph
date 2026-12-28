@@ -2,7 +2,8 @@
 //! lowercase, uppercase, titlecase and folding of Unicode 18.0.0, full
 //! mappings included (`ß` uppercases to `SS`), with the contexts of
 //! SpecialCasing.txt: Final_Sigma always, and the Lithuanian and Turkic
-//! (Turkish, Azerbaijani) tailorings when `Options.language` asks for them.
+//! (Turkish, Azerbaijani) tailorings when `Options.language` asks for them,
+//! as it does CLDR's Dutch and Armenian ones.
 //!
 //! Nothing here allocates. `Iterator` yields the mapped code points;
 //! `write` writes them as UTF-8; the simple mappings are one lookup each;
@@ -30,7 +31,8 @@ pub const Mapping = enum {
     fold,
 };
 
-/// The language tailorings of SpecialCasing.txt.
+/// The language tailorings of SpecialCasing.txt, and those CLDR has beside
+/// them for Dutch and Armenian.
 pub const Language = enum {
     none,
     /// Turkish and Azerbaijani: dotted and dotless i (`I` lowercases to `ı`,
@@ -39,6 +41,12 @@ pub const Language = enum {
     /// Lithuanian: a dot above kept on a lowercase i that carries an
     /// accent, and removed in uppercase.
     lithuanian,
+    /// Dutch: `ij` at the start of a word is one letter in titlecase, `IJ`
+    /// (`IJsland`), and so with an acute on both, `ÍJ́`.
+    dutch,
+    /// Armenian: `և` uppercases to `ԵՎ` and titlecases to `Եվ`, as Armenia
+    /// writes it, where Unicode's own mapping has `ԵՒ`.
+    armenian,
 };
 
 pub const Options = struct {
@@ -152,14 +160,18 @@ pub const Behind = struct {
     /// Final_Sigma: a cased letter, then case-ignorables.
     cased: bool = false,
     /// After_Soft_Dotted: a Soft_Dotted character, then no character of
-    /// combining class 0 or 230. Kept for a language alone, as `capital_i`.
+    /// combining class 0 or 230. Kept for Turkic and Lithuanian alone, as
+    /// `capital_i`.
     soft_dotted: bool = false,
     /// After_I: an `I`, then no character of combining class 0 or 230.
     capital_i: bool = false,
 
     fn push(b: *Behind, cp: u21, r: classes.Case, language: Language) void {
         b.cased = if (r.case_ignorable) b.cased or r.cased else r.cased;
-        if (language == .none) return;
+        switch (language) {
+            .turkic, .lithuanian => {},
+            .none, .dutch, .armenian => return,
+        }
         const class = normalize.combiningClass(cp);
         if (class == 0 or class == 230) {
             b.soft_dotted = r.soft_dotted;
@@ -202,6 +214,29 @@ fn beforeDot(bytes: []const u8, from: usize) bool {
     return false;
 }
 
+/// Where the j of a Dutch `ij` starts, whose i is `cp` and ends at `from`, or
+/// null: an acute is on both letters or on neither, and no other mark on the j.
+fn dutchJ(bytes: []const u8, cp: u21, from: usize) ?usize {
+    const acute = 0x301;
+    var it: utf8.Iterator = .{ .bytes = bytes, .index = from };
+    var accented = switch (cp) {
+        'i', 'I' => false,
+        0xed, 0xcd => true,
+        else => return null,
+    };
+    var at = it.index;
+    var next = it.next() orelse return null;
+    if (!accented and next == acute) {
+        accented = true;
+        at = it.index;
+        next = it.next() orelse return null;
+    }
+    if (next != 'j' and next != 'J') return null;
+    if (accented and it.next() != acute) return null;
+    if (it.next()) |after| if (normalize.combiningClass(after) != 0) return null;
+    return at;
+}
+
 /// The mapped code points of a text, in order.
 pub fn Iterator(comptime mapping: Mapping) type {
     return struct {
@@ -224,6 +259,9 @@ pub fn Iterator(comptime mapping: Mapping) type {
         /// or After_I (Turkic) reads is the one titlecased, so a dot after it
         /// is mapped as that letter was, not lowercased.
         dot_titled: bool = false,
+        /// Private, titlecase only: where the j of a Dutch `ij` starts whose i
+        /// was titlecased, or 0, where none can be.
+        dutch_j: usize = 0,
 
         pub fn init(bytes: []const u8, options: Options) Self {
             return .{ .bytes = bytes, .options = options };
@@ -248,6 +286,9 @@ pub fn Iterator(comptime mapping: Mapping) type {
                         it.titled = true;
                         titled_now = true;
                         it.map(.title, d.code_point, r, after);
+                        if (it.options.language == .dutch) it.dutch_j = dutchJ(it.bytes, d.code_point, after) orelse 0;
+                    } else if (it.dutch_j != 0 and it.at == it.dutch_j) {
+                        it.map(.title, d.code_point, r, after);
                     } else if (d.code_point == 0x307 and it.dot_titled) {
                         // The dot of a Lithuanian i goes, as in uppercase; that
                         // of a Turkic I stays, since the two are one letter, İ.
@@ -256,7 +297,7 @@ pub fn Iterator(comptime mapping: Mapping) type {
                     if (it.options.language != .none) {
                         const class = normalize.combiningClass(d.code_point);
                         if (class == 0 or class == 230) it.dot_titled = titled_now and switch (it.options.language) {
-                            .none => false,
+                            .none, .dutch, .armenian => false,
                             .turkic => d.code_point == 'I',
                             .lithuanian => r.soft_dotted,
                         };
@@ -299,6 +340,7 @@ pub fn Iterator(comptime mapping: Mapping) type {
                 .upper, .title => {
                     if (language == .lithuanian and cp == 0x307 and it.behind.soft_dotted) return;
                     if (language == .turkic and cp == 'i') return it.emit(&.{0x130});
+                    if (language == .armenian and cp == 0x587) return it.emit(&.{ 0x535, if (m == .upper) 0x54e else 0x57e });
                 },
                 .fold => {
                     var buffer: [3]u21 = undefined;
@@ -539,6 +581,31 @@ test "mappings" {
     try std.testing.expect(equal(.default, "Maße", "MASSE", .{}));
     try std.testing.expectEqual('a', simpleLower('A'));
     try std.testing.expectEqual(0x1c5, simpleTitle(0x1c6));
+}
+
+test "Dutch ij and Armenian ew" {
+    const nl: Options = .{ .language = .dutch };
+    try expectMapped(.title, "ijsland en ijmuiden", "IJsland En IJmuiden", nl);
+    try expectMapped(.title, "IJSLAND", "IJsland", nl);
+    try expectMapped(.title, "ijsland", "Ijsland", .{});
+    // Not inside a word, nor another letter after the i.
+    try expectMapped(.title, "bijou i j", "Bijou I J", nl);
+    // The acute on both, in either form, or on neither.
+    try expectMapped(.title, "\u{ed}j\u{301}s", "\u{cd}J\u{301}s", nl);
+    try expectMapped(.title, "i\u{301}j\u{301}s", "I\u{301}J\u{301}s", nl);
+    try expectMapped(.title, "\u{ed}js", "\u{cd}js", nl);
+    try expectMapped(.title, "ij\u{301}s", "Ij\u{301}s", nl);
+    try expectMapped(.title, "ij", "IJ", nl);
+    try expectMapped(.title, "i", "I", nl);
+    // The other mappings are the root's.
+    try expectMapped(.upper, "ijs", "IJS", nl);
+    try expectMapped(.lower, "IJs", "ijs", nl);
+    const hy: Options = .{ .language = .armenian };
+    try expectMapped(.upper, "\u{587}", "\u{535}\u{54e}", hy);
+    try expectMapped(.title, "\u{587}", "\u{535}\u{57e}", hy);
+    // SpecialCasing.txt's own.
+    try expectMapped(.upper, "\u{587}", "\u{535}\u{552}", .{});
+    try expectMapped(.title, "\u{587}", "\u{535}\u{582}", .{});
 }
 
 test "every conditional mapping of SpecialCasing.txt in its context" {

@@ -744,7 +744,9 @@ Final_Sigma context always, and SpecialCasing.txt's Lithuanian and Turkic
 tailorings when `Options.language` names them. Titlecase maps the first cased
 letter of each UAX #29 word to titlecase and everything else to lowercase; a
 dot above that letter is mapped with it, removed after a Lithuanian `i` and kept
-after a Turkic `I`, which is `İ` decomposed.
+after a Turkic `I`, which is `İ` decomposed. Two of CLDR's tailorings that
+SpecialCasing.txt lacks are there too: `.dutch` titlecases an initial `ij` as one
+letter (`IJsland`), and `.armenian` uppercases `և` to `ԵՎ`.
 `case.equal` is a caseless match of chapter 3.13: `.default` (D144) is
 equality after full folding; `.canonical` (D145) folds between NFDs,
 NFD(toCasefold(NFD(X))); `.identifier` (D147) is toNFKC_Casefold(NFD(X)),
@@ -957,9 +959,9 @@ property's default, as an unassigned code point does.
 - No Composition_Exclusion (Full_Composition_Exclusion is there) and no Unihan
   properties.
 - No rules of the languages for `tailoring` (CLDR's per-language orders), no
-  locale data beyond the
-  Lithuanian and Turkic casings, and no identifier syntax (UAX #31): `security`
-  checks an identifier's characters and scripts, not its form.
+  locale data beyond the Lithuanian, Turkic, Dutch and Armenian casings (CLDR
+  has a Greek uppercase without accents too), and no identifier syntax (UAX
+  #31): `security` checks an identifier's characters and scripts, not its form.
 - No compatibility caseless match (D146): identifier caseless match covers
   loose matching of compatibility characters.
 - No Transitional Processing for domain names (UTS #46 deprecates it), and no

@@ -8,6 +8,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Breaking
 
+- `case.Language` has two members more, `case.Language.dutch` and `case.Language.armenian`, for a `switch` over it.
+  `case.Iterator.dutch_j` is new private state.
 - `line.Iterator` takes its options at compile time: `line.Iterator(.{})` for `line.Iterator`, the type `line.iterate`,
   also `lines`, returns. Private state is new: `line.Behind.ends_line`, `line.Behind.in_word` and
   `line.Iterator.clusters`.
@@ -18,6 +20,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `case.Language.dutch`, which titlecases an initial `ij` as one letter (`IJsland`), and `case.Language.armenian`, which
+  uppercases `և` to `ԵՎ`, as CLDR has them.
 - `guess.encoding(bytes, options)` guesses the encoding of bytes that nothing names it for, with what the guess rests on
   (`guess.Basis`: a byte order mark, UTF-16's zero bytes, ISO-2022-JP's escapes, ASCII, valid UTF-8, or how the bytes
   read in each of `Options.candidates`) and how well they read.
@@ -34,7 +38,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `collation.Options.backwards`: accents weigh from the end of the text, as in Canadian French.
 - `collation.Elements.init` and `next`, `collation.rootElement`: the collation elements of a text, and a code point's in
   the root table.
-
 - `width.prefix(text, room, options)` and `width.suffix(text, room, options)`: the longest start or end of a text that
   fits a number of columns, in whole grapheme clusters, as a `width.Part` (its span and its columns).
 - `width.fit(w, text, columns, how, options)`: a text written in a field, cut at either end with a mark where it was
