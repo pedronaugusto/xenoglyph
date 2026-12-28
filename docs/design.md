@@ -18,6 +18,39 @@ part does; this page holds how it is built and why. Change it with the code.
   (ICU4C, encoding_rs) its outputs are checked in as digests the suite rebuilds and compares, never as vendored
   results. A difference that is the reference's own choice is written down beside the harness, not copied.
 
+## Segmentation and width
+
+Each segmentation reads forward and backward from one set of rules, and a boundary found backward is the one found from
+the start of the text.
+
+- Clusters decide each position from the text before it (the README says how).
+- Words do too: the rules after WB4 read the last two classes it kept, the parity of a run of regional indicators and
+  one class ahead, all found by reading back over what WB4 ignores. `joins` and its table of pairs answer both ways.
+- A sentence can only end after a paragraph separator, or at the end of what follows a terminator (SB8 to SB11). So
+  going back looks for one of the two, and from a terminator runs the forward rules (`Behind`) to the end of its run. No
+  position is asked the whole rule set, and the cost is one reading of the sentence.
+- `spanAt(text, offset)` is the segment that holds a byte, which is what a double click asks; it is the boundary before
+  and the boundary after, and nothing of its own.
+
+Cutting to a width (`width.prefix`, `width.suffix`) keeps whole clusters and stops at the first that does not fit, so a
+long text costs what is kept. `width.fit` writes a text in a field: cut at either end, a mark where it was cut, spaces
+where it is short. A wide cluster at the edge leaves a column, which the spaces fill, so a padded field is always as
+wide as asked. By either measuring method a cut falls between clusters: a terminal that counts code points still shows
+half a cluster as something else.
+
+## Line breaking (UAX #14)
+
+`line.Iterator(options)` takes CSS Text 3's two choices at compile time: `strictness` (§5.3) and `words` (§5.2). They
+change what class the rules read of a code point and two of the rules, never the rules' order, so there is one set of
+rules. The defaults are UAX #14 as it stands, which is CSS's `strict`.
+
+- The generated record holds the class LB1 resolves, where a conditional Japanese starter is a nonstarter. An option
+  that needs the class before that reads the Line_Break property, and only for a nonstarter; one that needs the width
+  reads East_Asian_Width. Neither table is linked by a program that keeps the defaults.
+- `.break_all` reads letters and digits as ideographs, and then asks the cluster rules too, since a syllable or a
+  conjunct is letters and must hold.
+- CSS's `anywhere` is a break between any two clusters: `graphemes` is that already.
+
 ## Bidirectional text (UAX #9)
 
 Shaped for a layout engine: `bidi.Paragraph.resolve(text, start, options, buffers)` resolves one paragraph through
@@ -54,6 +87,19 @@ lists the standard's labels, so a consumer keeps no second table.
 - CP437 (zip names) has no label in the standard: `.cp437` by value, all 256 bytes both ways.
 - UTF-8 decoding is `utf8.decode` (maximal subparts) everywhere.
 
+`guess.encoding(bytes, options)` is a part of its own above the decoders, so that decoding does not link it. It answers
+with what the guess rests on (`Basis`), in the order of how much each proves: a byte order mark, the zero bytes of
+UTF-16, ISO-2022-JP's escapes, nothing but ASCII, well-formed UTF-8, and last how well the bytes read.
+
+- For the last, each candidate must decode the bytes without an error, and is then rated by what it makes of them. A
+  double-byte encoding is rated by the rows its standard keeps for common characters (kana, hangul, the first level of
+  Han), a single-byte one by whether the letters stand together: one script in a word, no capital after a small letter,
+  no symbol inside. These are facts of the standards and of the character properties; there are no letter frequencies,
+  which would be a table by language.
+- So encodings that differ only in which accented letters they hold are not told apart: windows-1252 stands for the
+  Latin ones except where windows-1250 or ISO-8859-2 reads letters that it reads as symbols. The README lists the
+  candidates.
+
 ## Collation (UTS #10, CLDR root)
 
 `compare(a, b, options)` re-reads the texts once per level and stops at the first level that decides, with no
@@ -71,7 +117,46 @@ buffers; `sortKey(writer, text, options)` writes bytes that compare as the strin
 - Numeric: a number carries the primary just below the digit zero's, its digit count, then digit pairs, so numbers
   sort after everything below the digits and before what only carries a digit's primary, as ICU orders them. A count
   past 16 bits takes six elements, so a number has no longest length.
-- Not built: tailorings and backwards secondary (only French Canadian tailoring needs it).
+- `backwards` weighs accents from the end of the text (French Canadian). `compare` counts the weights and then reads the
+  longer text's from where the other's begin; a sort key writes them by halves, so its cost is the text's length times
+  the logarithm of it and it holds nothing. Texts that begin alike are then read whole, since what they share no
+  longer weighs the same at the same place.
+
+### Tailorings
+
+A language's order is the root's with changes, and CLDR publishes the changes as rules (UTS #35 part 5: `&N<ñ<<<Ñ`).
+`tailoring.parse(rules, buffers)` reads that text into the caller's buffers, and `Options.tailoring` takes the result.
+Rules and not weights are what is handed in: they name characters, so data written for one version of the root table
+holds for the next. The languages' rules themselves are data, and are not here.
+
+- Every weight is 32 bits, the root table's in the high half. A tailored character has the weight of the root
+  character it follows and, in the low half, its place after it, which is free in the root. So a tailoring moves no
+  root weight, and what it leaves alone sorts as before. A sort key made with a tailoring writes both halves; one made
+  without is as it was.
+- While rules are read a low half names a node of a list, so that a later rule can put a character between two others;
+  the places are counted when all are read.
+- Text is always in NFD, so `ä` in a rule is a contraction of two code points, found as any other: contiguous, then
+  across marks that do not block. There is no closure under canonical equivalence to make.
+- `[reorder]` moves a script's block of primary weights. The blocks are found from the root table and the Script
+  property when a rule asks; there is no table of them.
+- The settings a rule text gives (`[caseFirst upper]`, `[backwards 2]`) are options, which `Tailoring.options` hands
+  back.
+- Refused by name rather than read as something else: prefixes and quaternary relations (Japanese alone uses them),
+  `[import]`, `[suppressContractions]`, and reset positions other than `[last regular]`.
+
+### Finding, and taking accents off
+
+Finding without case and accents and sorting share one mechanism: texts that `compare` calls equal at a strength are
+what a search at that strength finds. `collation.find` therefore compares collation elements, through the same weighing,
+and takes the same options, so `ß` is found by `ss` and a language's own letters stay letters. Text and needle are
+weighed a grapheme cluster at a time: a match begins and ends on a cluster, and a contraction across clusters (Thai's
+vowels before their consonant, `ch`) does not hide its parts from a search for one of them, as CLDR's search orders
+also arrange.
+
+Taking accents off (`normalize.stripAccents`) gives text back, which weights cannot. It is NFC with some marks left out
+of the decomposition, so it runs through the canonical ordering and composition, and links no collation table. An accent
+is a mark that Unicode places by where it stands on any letter (combining classes 200 and up). The marks of the fixed
+classes are vowels, voicing and viramas, part of the spelling, and an overlay makes another symbol (`≠`): these stay.
 
 ## Security (UTS #39)
 
@@ -97,8 +182,11 @@ NFKC_Casefold's mapping pool with an index of its own. It is not closed under NF
 text's code points as they are and composed after, and its quick check answers `maybe` where a mapping can write the
 code point (U+0345).
 
+Casing by language is in code, as SpecialCasing.txt's few conditions are. Dutch (`ij` capitalized as one letter) and
+Armenian (`և` as `ԵՎ`) are not in that file; they are CLDR's, two mappings that a table would not make shorter.
+
 ## Scope
 
-The README's Scope lists what xenoglyph leaves out: tailorings and locale data, dictionary segmentation, shaping and
-rendering (widths are a monospace terminal's cells), identifier syntax, and the deprecated or optional parts of the
-standards.
+The README's Scope lists what xenoglyph leaves out: the languages' own data (collation rules among it), dictionary
+segmentation, shaping and rendering (widths are a monospace terminal's cells), identifier syntax, and the deprecated or
+optional parts of the standards.
