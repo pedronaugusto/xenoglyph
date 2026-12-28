@@ -179,9 +179,8 @@ pub fn boundaryBefore(bytes: []const u8, offset: Bytes) Bytes {
 /// The sentence that holds the byte at `offset`, any offset. Null at the end
 /// of the text and past it, where there is no byte.
 pub fn spanAt(bytes: []const u8, offset: Bytes) ?Span {
-    const at = offset.raw();
-    if (at >= bytes.len) return null;
-    const start = startOf(bytes, at + 1);
+    if (offset.compare(.fromRaw(bytes.len)) != .lt) return null;
+    const start = startOf(bytes, offset.saturatingAdd(.fromRaw(1)).raw());
     return .{ .start = .fromRaw(start), .end = .fromRaw(endOf(bytes, start)) };
 }
 

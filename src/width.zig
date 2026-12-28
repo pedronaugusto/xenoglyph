@@ -352,7 +352,7 @@ fn expectFit(want: []const u8, columns: usize, text: []const u8, field: usize, h
     try std.testing.expectEqualStrings(want, w.buffered());
     try std.testing.expectEqual(columns, got.raw());
     // The columns it says are the columns of what it wrote.
-    try std.testing.expectEqual(got, string(w.buffered(), .{}));
+    try std.testing.expectEqual(.eq, got.compare(string(w.buffered(), .{})));
 }
 
 test "fitting a text in a field" {

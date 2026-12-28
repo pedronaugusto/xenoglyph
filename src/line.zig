@@ -573,7 +573,7 @@ fn expectBreaks(comptime options: Options, want: []const u8, text: []const u8) !
     var w: std.Io.Writer = .fixed(&buffer);
     var it: Iterator(options) = .init(text);
     while (it.nextSpan()) |span| {
-        if (span.start.raw() != 0) try w.writeByte('|');
+        if (span.start.compare(.fromRaw(0)) != .eq) try w.writeByte('|');
         try w.writeAll(span.of(text));
     }
     try std.testing.expectEqualStrings(want, w.buffered());
