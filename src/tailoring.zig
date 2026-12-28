@@ -9,14 +9,22 @@
 //! - `& x`, a reset: what follows is placed after `x`, a character or a
 //!   sequence, as the root and the rules so far order it. `&[before 1] x`,
 //!   `2` or `3` place it before `x`. `&[last regular]` is after every letter
-//!   and before Han, and `&[last tertiary ignorable]` what has no weight.
+//!   and before Han, `&[last tertiary ignorable]` what has no weight, and
+//!   `&[last secondary ignorable]` and `&[last primary ignorable]` what has
+//!   one of case or of accents alone; `first` is the other end of each.
 //! - `< y`, `<< y`, `<<< y`, `= y`: `y` comes after the one before it by a
-//!   letter, by an accent, by case or a variant, or is the same.
+//!   letter, by an accent, by case or a variant, or is the same. `<<<< y`
+//!   is a level below, which `.quaternary` strength reads.
 //!   `<* abc-f` places each of a list, with ranges.
-//! - `y / z`: `y` sorts as its place and then `z`.
+//! - `y / z`: `y` sorts as its place and then `z`. `p | y`: `y` has the place
+//!   where it follows `p`, which weighs as it does elsewhere.
+//! - `[import de-u-co-phonebk]`: the rules the caller gives under that name
+//!   stand here.
 //! - `[reorder Grek Cyrl]`: the scripts named, by ISO 15924 code, before the
 //!   others; `others` or `Zzzz` is where the others go. Han goes with
-//!   `Hani`. Spaces, punctuation, symbols and digits stay before them all.
+//!   `Hani`. Spaces, punctuation, symbols, currency signs and digits stay
+//!   before them all, but for those named: `space`, `punct`, `symbol`,
+//!   `currency`, `digit`.
 //! - `[strength 1]` to `4` or `I`, `[alternate shifted]`, `[backwards 2]`,
 //!   `[caseFirst upper]`, `[caseLevel on]` and `[numericOrdering on]`, which
 //!   `Tailoring.options` gives; `[normalization on]`, which is always so, and
@@ -31,12 +39,12 @@
 //!   ASCII, or of white space, stands in `'` as the character itself would.
 //!   In `'` a backslash is written `\\`.
 //!
-//! What CLDR's syntax has besides is `error.Unsupported`: a sequence after a
-//! prefix (`p|y`), `<<<<`, `[import]`, `[maxVariable]`, `[hiraganaQ]`, the
-//! other positions, `\n` and its like, a set in `[suppressContractions]` that
-//! is more than characters and ranges, or that names the first of a sequence
-//! the rules placed before it, the groups that are no script, and the scripts
-//! whose weights are implicit (Tangut and its like). Nothing here allocates.
+//! Every rule text CLDR publishes is of these. What its syntax has besides is
+//! `error.Unsupported`: `[maxVariable]`, `[hiraganaQ]`, the other positions,
+//! `\n` and its like, a set in `[suppressContractions]` that is more than
+//! characters and ranges, or that names the first of a sequence the rules
+//! placed before it, and the scripts whose weights are implicit (Tangut and
+//! its like). Nothing here allocates.
 const std = @import("std");
 const aegis = @import("aegis");
 const collation = @import("collation.zig");
@@ -58,6 +66,9 @@ pub const ParseError = error{
     InvalidRule,
     /// A rule of CLDR's syntax that is not read here.
     Unsupported,
+    /// `[import]` of a name the caller gave no rules for, or through more than
+    /// `max_imports` texts, one in another.
+    MissingImport,
     /// A relation its reset does not allow: before any reset, after what has
     /// no weight at that level, stronger than `[before n]`, or with no room
     /// before the reset (the digit zero, or what the numbers of `numeric`
@@ -76,7 +87,8 @@ pub const ParseError = error{
 /// `entries`, one of `nodes` and at most one of `families` (but `=` only the
 /// first), and as many of `code_points` and `elements` as it has: in the
 /// languages CLDR has, seldom more than three of each. One that several rules
-/// place takes them for each. The tailoring keeps `entries`, `code_points` and
+/// place takes them for each, and one with a prefix takes its elements twice
+/// and the prefix's. The tailoring keeps `entries`, `code_points` and
 /// `elements`; the others are free after `parse`. At most 65535 nodes are used.
 pub const Buffers = struct {
     entries: []Entry,
@@ -115,7 +127,7 @@ pub const Node = struct {
 };
 
 /// The levels a relation is at.
-pub const Level = enum(u2) { primary, secondary, tertiary };
+pub const Level = enum(u2) { primary, secondary, tertiary, quaternary };
 
 /// The list of the weights made after one of the root's: at a level, after
 /// the root weight `root`, among elements with the same weights at the levels
@@ -125,6 +137,7 @@ pub const Family = struct {
     level: Level,
     primary: u32 = 0,
     secondary: u32 = 0,
+    tertiary: u32 = 0,
     root: u16 = 0,
     /// The first and the last node of the list, as links.
     first: u16 = 0,
@@ -135,12 +148,17 @@ pub const Family = struct {
     /// own is, or 0.
     bucket: u32 = 0,
 
+    /// Whether it is of the accents before the root's.
+    fn accents(f: Family) bool {
+        return f.level == .secondary and f.primary == 0 and f.root == Element.common_secondary >> 16;
+    }
+
     fn alike(a: Family, b: Family) bool {
-        return a.level == b.level and a.primary == b.primary and a.secondary == b.secondary and a.root == b.root;
+        return a.level == b.level and a.primary == b.primary and a.secondary == b.secondary and a.tertiary == b.tertiary and a.root == b.root;
     }
 
     fn hash(f: Family) u64 {
-        const words = [_]u32{ @backingInt(f.level), f.primary, f.secondary, f.root };
+        const words = [_]u32{ @backingInt(f.level), f.primary, f.secondary, f.tertiary, f.root };
         return std.hash.Wyhash.hash(0, std.mem.asBytes(&words));
     }
 };
@@ -149,23 +167,44 @@ pub const Family = struct {
 /// block `[reorder]` counts it: `[last regular]`.
 const last_regular = collation.han_core_base - 1;
 
-/// The tailoring `rules` describe, made in `buffers`. On an error `failed`,
-/// where given, is the offset in `rules` it was found at.
+/// The weights of what has only one of case, which the root has none of: above
+/// every tertiary weight there, so that it sorts after what has more.
+const case_alone = 0x1f << 16;
+/// The least and the greatest weight of an accent alone in the root.
+const first_accent = 0x21 << 16;
+const last_accent = 0x127 << 16;
+/// The place of the first accent put before all of the root's. Those have no
+/// room below them but above a letter's own weight, whose places are for what
+/// rules put after a letter by an accent, and sort before these.
+const accent_places = 0x8000;
+
+/// A rule text that `[import]` of `name` stands for: `hr`, `und-u-co-search`,
+/// as the rules that import it write it.
+pub const Import = struct { name: []const u8, rules: []const u8 };
+
+/// How many texts `[import]` goes through, one in another.
+pub const max_imports = 8;
+
+/// The tailoring `rules` describe, made in `buffers`. `imports` are the texts
+/// it or they may import, in any order. On an error `failed`, where given, is
+/// the offset in `rules` it was found at; in a text imported, that of its
+/// `[import]`.
 ///
 /// The rules are read twice, first for the sequences alone, so that each is
 /// found by halving while the weights are made: the time is that of the text,
 /// the buffers, and sorting the sequences once.
-pub fn parse(rules: []const u8, buffers: Buffers, failed: ?*domains.Bytes) ParseError!Tailoring {
-    var names: Builder = .{ .rules = rules, .buffers = buffers, .reading = .sequences };
+pub fn parse(rules: []const u8, imports: []const Import, buffers: Buffers, failed: ?*domains.Bytes) ParseError!Tailoring {
+    var names: Builder = .{ .rules = rules, .imports = imports, .buffers = buffers, .reading = .sequences };
     // glint-ignore: Z026 -- the second reading comes to the same error, or to one before it, and gives it
     names.read() catch {};
     names.arrange();
     for (buffers.families) |*f| f.bucket = 0;
-    var b: Builder = .{ .rules = rules, .buffers = buffers, .reading = .weights, .result = names.result };
+    var b: Builder = .{ .rules = rules, .imports = imports, .buffers = buffers, .reading = .weights, .result = names.result };
     errdefer if (failed) |at| {
         at.* = .fromRaw(b.at);
     };
     try b.read();
+    try b.join();
     b.finish();
     return b.result;
 }
@@ -178,6 +217,9 @@ const Weighed = aegis.bounded.Array(Element, collation.max_elements);
 const Builder = struct {
     rules: []const u8,
     at: usize = 0,
+    imports: []const Import,
+    /// How many imports what is read now is in.
+    depth: usize = 0,
     buffers: Buffers,
     /// What is taken from the rules: the sequences they place, or, when those
     /// are in order, all the rest.
@@ -198,6 +240,8 @@ const Builder = struct {
     moves: @FieldType(Tailoring, "moves") = .init,
     /// What `[suppressContractions]` names so far.
     suppressed: @FieldType(Tailoring, "suppressed") = .init,
+    /// Whether a sequence placed has a prefix.
+    prefixed: bool = false,
     /// Whether there has been a reset, which relations follow.
     placed: bool = false,
     /// The elements of the sequence placed last, or of the reset.
@@ -337,10 +381,18 @@ const Builder = struct {
                 continue;
             }
             const last = std.mem.eql(u8, word, "last");
+            if (!last and !std.mem.eql(u8, word, "first")) return error.Unsupported;
+            const where = words.rest();
             // No elements, as those of a character with no weight.
-            if ((last or std.mem.eql(u8, word, "first")) and std.mem.eql(u8, words.rest(), "tertiary ignorable")) return;
-            if (!last or !std.mem.eql(u8, words.rest(), "regular")) return error.Unsupported;
-            const element: Element = .{ .primary = last_regular << 16, .secondary = Element.common_secondary, .tertiary = Element.common_tertiary, .variable = false };
+            if (std.mem.eql(u8, where, "tertiary ignorable")) return;
+            const element: Element = if (last and std.mem.eql(u8, where, "regular"))
+                .{ .primary = last_regular << 16, .secondary = Element.common_secondary, .tertiary = Element.common_tertiary, .variable = false }
+            else if (std.mem.eql(u8, where, "secondary ignorable"))
+                .{ .primary = 0, .secondary = 0, .tertiary = case_alone, .variable = false }
+            else if (std.mem.eql(u8, where, "primary ignorable"))
+                .{ .primary = 0, .secondary = if (last) last_accent else first_accent, .tertiary = Element.common_tertiary, .variable = false }
+            else
+                return error.Unsupported;
             return b.current.append(element) catch aegis.assert.never("the elements were just cleared");
         }
         const anchor = try b.text();
@@ -366,9 +418,10 @@ const Builder = struct {
                 1 => .primary,
                 2 => .secondary,
                 3 => .tertiary,
+                4 => .quaternary,
                 else => {
                     b.at = start;
-                    return error.Unsupported;
+                    return error.InvalidRule;
                 },
             };
         }
@@ -380,18 +433,21 @@ const Builder = struct {
             b.at += 1;
             return b.list(level);
         }
-        const sequence = try b.text();
+        var sequence = try b.text();
+        var prefix: usize = 0;
+        if (b.skipBlank() and b.rules[b.at] == '|') {
+            b.at += 1;
+            prefix = sequence.len();
+            const after = try b.text();
+            sequence.appendSlice(after.constItems()) catch return error.TooLong;
+        }
         var extension: ?Text = null;
-        if (b.skipBlank()) switch (b.rules[b.at]) {
-            '|' => return error.Unsupported,
-            '/' => {
-                b.at += 1;
-                extension = try b.text();
-            },
-            else => {},
-        };
+        if (b.skipBlank() and b.rules[b.at] == '/') {
+            b.at += 1;
+            extension = try b.text();
+        }
         errdefer b.at = start;
-        try b.place(level, sequence.constItems(), if (extension) |*x| x.constItems() else null);
+        try b.place(level, sequence.constItems(), .{ .prefix = prefix, .extension = if (extension) |*x| x.constItems() else null });
     }
 
     /// Whether `[before n]` allows a relation at `level`: the first is at the
@@ -438,12 +494,16 @@ const Builder = struct {
         try append(&one, cp);
         var it: normalize.Iterator(.nfd) = .init(one.constItems());
         if (it.next() != cp or it.next() != null or normalize.combiningClass(cp) != 0) return error.InvalidRule;
-        try b.place(level, one.constItems(), null);
+        try b.place(level, one.constItems(), .{});
     }
+
+    /// What a relation has beside its sequence: how many of its first bytes are
+    /// a prefix, and what it is extended by.
+    const Beside = struct { prefix: usize = 0, extension: ?[]const u8 = null };
 
     /// Gives `sequence` the place after the current one by `level`, or its own
     /// where that is null, and makes it the current one.
-    fn place(b: *Builder, level: ?Level, sequence: []const u8, extension: ?[]const u8) ParseError!void {
+    fn place(b: *Builder, level: ?Level, sequence: []const u8, beside: Beside) ParseError!void {
         if (b.reading == .sequences) return b.note(sequence);
         if (!b.placed) return error.InvalidReset;
         if (level) |l| try b.advance(l);
@@ -451,15 +511,15 @@ const Builder = struct {
         b.first = false;
         const start = b.elements;
         try b.keep(b.current.constItems());
-        setCase(b.buffers.elements[start..b.elements], sequence);
+        setCase(b.buffers.elements[start..b.elements], sequence[beside.prefix..]);
         // The sequences after this one follow its place, not its extension.
-        if (extension) |x| {
+        if (beside.extension) |x| {
             var more: Weighed = .init;
             try b.weigh(x, &more);
             if (b.current.len() + more.len() > collation.max_elements) return error.TooLong;
             try b.keep(more.constItems());
         }
-        try b.enter(sequence, start);
+        try b.enter(sequence, beside.prefix, start);
     }
 
     fn keep(b: *Builder, elements: []const Element) ParseError!void {
@@ -501,7 +561,7 @@ const Builder = struct {
 
     /// Gives `sequence` the elements kept from `start` on, instead of those an
     /// earlier rule gave it.
-    fn enter(b: *Builder, sequence: []const u8, start: usize) ParseError!void {
+    fn enter(b: *Builder, sequence: []const u8, prefix: usize, start: usize) ParseError!void {
         const key = try nfd(sequence);
         const code_points = b.result.code_points;
         const at = std.sort.binarySearch(Entry, b.result.entries, Sought{ .code_points = code_points, .key = key.constItems() }, Sought.against) orelse
@@ -511,6 +571,29 @@ const Builder = struct {
         entry.elements = aegis.int.narrow(u32, start) orelse return error.OutOfRoom;
         if (entry.elements == Entry.unplaced) return error.OutOfRoom;
         entry.elements_len = aegis.int.narrow(u8, b.elements - start) orelse aegis.assert.never("a sequence has at most max_elements");
+        const before = try nfd(sequence[0..prefix]);
+        entry.prefix_len = aegis.int.narrow(u8, before.len()) orelse aegis.assert.never("a sequence is at most max_sequence");
+        if (prefix != 0) b.prefixed = true;
+    }
+
+    /// Puts the elements of its prefix before those of each sequence that has
+    /// one, now that all rules have said what a prefix weighs; a shorter
+    /// sequence first, which may be the prefix of another.
+    fn join(b: *Builder) ParseError!void {
+        if (!b.prefixed) return;
+        for (2..Tailoring.max_sequence + 1) |len| for (b.buffers.entries[0..b.result.entries.len]) |*entry| {
+            if (entry.key_len != len or entry.prefix_len == 0) continue;
+            var before: Text = .init;
+            for (keyOf(b.result.code_points, entry.*)[0..entry.prefix_len]) |cp| try append(&before, cp);
+            var all: Weighed = .init;
+            try b.weigh(before.constItems(), &all);
+            all.appendSlice(b.buffers.elements[entry.elements..][0..entry.elements_len]) catch return error.TooLong;
+            const start = b.elements;
+            try b.keep(all.constItems());
+            entry.elements = aegis.int.narrow(u32, start) orelse return error.OutOfRoom;
+            if (entry.elements == Entry.unplaced) return error.OutOfRoom;
+            entry.elements_len = aegis.int.narrow(u8, all.len()) orelse aegis.assert.never("a sequence has at most max_elements");
+        };
     }
 
     /// Makes the current elements those of the place after them by `level`,
@@ -522,8 +605,17 @@ const Builder = struct {
             if (@backingInt(last) <= @backingInt(level)) break;
             _ = b.current.pop();
         }
+        // After what has no weight there is room for an accent, and for a case.
+        if (b.current.len() == 0) {
+            if (b.before != null) return error.InvalidReset;
+            const made: Element = switch (level) {
+                .primary, .quaternary => return error.InvalidReset,
+                .secondary => .{ .primary = 0, .secondary = try b.insert(.{ .level = .secondary }, Element.common_secondary), .tertiary = Element.common_tertiary, .variable = false },
+                .tertiary => .{ .primary = 0, .secondary = 0, .tertiary = try b.insert(.{ .level = .tertiary }, case_alone), .variable = false },
+            };
+            return b.current.append(made) catch aegis.assert.never("the elements are none");
+        }
         const items = b.current.items();
-        if (items.len == 0) return error.InvalidReset;
         var last = items.len - 1;
         // Of an implicit weight's two elements the first has the accent and case.
         if (level != .primary and items[last].continues() and last > 0) last -= 1;
@@ -542,7 +634,13 @@ const Builder = struct {
                 x.tertiary = Element.common_tertiary;
             },
             .tertiary => x.tertiary = try b.insert(.{ .level = .tertiary, .primary = x.primary, .secondary = x.secondary }, x.tertiary),
+            .quaternary => {
+                const among: Family = .{ .level = .quaternary, .primary = x.primary, .secondary = x.secondary, .tertiary = x.tertiary };
+                x.quaternary = @truncate(try b.insert(among, x.quaternary));
+                b.result.quaternary = true;
+            },
         }
+        if (level != .quaternary) x.quaternary = 0;
         x.case = .of_weight;
     }
 
@@ -565,7 +663,8 @@ const Builder = struct {
             if (key.root == 0) return error.InvalidReset;
             key.root -= 1;
         }
-        if (key.root == 0 or (key.level == .primary and key.root == collation.number_primary >> 16)) return error.InvalidReset;
+        if ((key.root == 0 and key.level != .quaternary) or (key.level == .primary and key.root == collation.number_primary >> 16)) return error.InvalidReset;
+        if (key.accents() and b.nodes >= accent_places) return error.OutOfRoom;
         const family = try b.familyOf(key);
         if (below) {
             behind = family.last;
@@ -608,7 +707,7 @@ const Builder = struct {
         b.result.moves = b.moves;
         const nodes = b.buffers.nodes;
         for (b.buffers.families[0..b.families]) |f| {
-            var position: u16 = 0;
+            var position: u16 = if (f.accents()) accent_places - 1 else 0;
             var at = f.first;
             while (at != 0) {
                 position += 1;
@@ -619,6 +718,9 @@ const Builder = struct {
         for (b.buffers.elements[0..b.elements]) |*e| for ([_]*u32{ &e.primary, &e.secondary, &e.tertiary }) |weight| {
             const link: u16 = @truncate(weight.*);
             if (link != 0) weight.* = (weight.* & 0xffff0000) | nodes[link - 1].place;
+        };
+        for (b.buffers.elements[0..b.elements]) |*e| if (e.quaternary != 0) {
+            e.quaternary = nodes[e.quaternary - 1].place;
         };
     }
 
@@ -631,6 +733,11 @@ const Builder = struct {
         if (std.mem.eql(u8, name, "suppressContractions")) {
             b.at = start + 1 + words.index;
             return b.suppress();
+        }
+        if (std.mem.eql(u8, name, "import")) {
+            const wanted = words.next() orelse return error.InvalidRule;
+            if (words.next() != null) return error.InvalidRule;
+            return b.import(wanted);
         }
         if (std.mem.eql(u8, name, "optimize")) {
             // Which characters are common, a hint that changes no order. They
@@ -660,6 +767,25 @@ const Builder = struct {
             if (!std.mem.eql(u8, value, "2")) return error.InvalidRule;
             asked.backwards = true;
         } else return error.Unsupported;
+    }
+
+    /// `[import]`: reads the text of that name where it stands.
+    fn import(b: *Builder, name: []const u8) ParseError!void {
+        const text_of = for (b.imports) |i| {
+            if (std.mem.eql(u8, i.name, name)) break i.rules;
+        } else return error.MissingImport;
+        if (b.depth == max_imports) return error.MissingImport;
+        const rules = b.rules;
+        const at = b.at;
+        defer {
+            b.rules = rules;
+            b.at = at;
+            b.depth -= 1;
+        }
+        b.depth += 1;
+        b.rules = text_of;
+        b.at = 0;
+        try b.read();
     }
 
     /// `[suppressContractions]`, from after its name: a set of characters in
@@ -724,19 +850,26 @@ const Builder = struct {
         if (b.blocks == null) b.blocks = .init();
         const all = if (b.blocks) |*blocks| blocks else aegis.assert.never("the blocks were just found");
         var seen: std.EnumSet(Script) = .empty;
+        var groups: std.EnumSet(Group) = .empty;
         var named: aegis.bounded.Array(Tailoring.Move, Tailoring.max_scripts) = .init;
         // How many of them go before the others.
         var ahead: ?usize = null;
         while (words.next()) |code| {
-            const script: Script = if (std.mem.eql(u8, code, "others")) .unknown else properties.scriptNamed(code, .exact) orelse return error.Unsupported;
-            if (script == .unknown) {
-                if (ahead != null) return error.InvalidRule;
-                ahead = named.len();
-                continue;
-            }
-            if (seen.contains(script)) return error.InvalidRule;
-            seen.insert(script);
-            const block = all.blockOf(script) orelse return error.Unsupported;
+            const block = if (std.meta.stringToEnum(Group, code)) |group| of: {
+                if (groups.contains(group)) return error.InvalidRule;
+                groups.insert(group);
+                break :of all.blockOfGroup(group);
+            } else of: {
+                const script: Script = if (std.mem.eql(u8, code, "others")) .unknown else properties.scriptNamed(code, .exact) orelse return error.Unsupported;
+                if (script == .unknown) {
+                    if (ahead != null) return error.InvalidRule;
+                    ahead = named.len();
+                    continue;
+                }
+                if (seen.contains(script)) return error.InvalidRule;
+                seen.insert(script);
+                break :of all.blockOf(script) orelse return error.Unsupported;
+            };
             // Hiragana and Katakana are one block, which either names.
             for (named.constItems()) |n| {
                 if (n.first == block.first) break;
@@ -744,7 +877,12 @@ const Builder = struct {
         }
         const before = ahead orelse named.len();
         b.moves = .init;
-        var to = all.first;
+        // The groups not named stay before all that is, in the root's order.
+        const first = if (groups.count() == 0) all.first else all.blockOfGroup(.space).first;
+        var to = first;
+        if (groups.count() != 0) for (std.enums.values(Group)) |group| if (!groups.contains(group)) {
+            to = b.lay(all.blockOfGroup(group), to);
+        };
         for (named.constItems()[0..before]) |n| to = b.lay(n, to);
         // The others are what is left between those named.
         var from = all.first;
@@ -760,9 +898,33 @@ const Builder = struct {
     }
 
     /// Moves `block` to `to`, and gives where it then ends.
-    fn lay(b: *Builder, block: Tailoring.Move, to: u16) u16 {
+    fn lay(b: *Builder, block: Tailoring.Move, at: u16) u16 {
+        // A number's weights are one below the digits', where nothing else may be.
+        const to = at + @intFromBool(block.first == collation.zero_primary >> 16);
         b.moves.append(.{ .first = block.first, .end = block.end, .to = to }) catch aegis.assert.never("there is a block for each script named and one between each two");
         return to + (block.end - block.first);
+    }
+};
+
+/// What the root orders before every letter, in its order, and the character
+/// each begins with.
+const Group = enum {
+    space,
+    punct,
+    symbol,
+    currency,
+    digit,
+
+    fn first(group: Group) u16 {
+        const cp: u21 = switch (group) {
+            .space => '\t',
+            .punct => '_',
+            .symbol => '`',
+            .currency => 0xa4,
+            .digit => '0',
+        };
+        const element = collation.rootElement(cp) orelse aegis.assert.never("each has one element");
+        return @intCast(element.primary >> 16);
     }
 };
 
@@ -808,6 +970,11 @@ const Blocks = struct {
         }
         const element = collation.rootElement(cp) orelse return null;
         return if (element.primary == 0) null else @intCast(element.primary >> 16);
+    }
+
+    fn blockOfGroup(blocks: *const Blocks, group: Group) Tailoring.Move {
+        const end = if (group == .digit) blocks.first else @as(Group, @fromBackingInt(@backingInt(group) + 1)).first();
+        return .{ .first = group.first(), .end = end, .to = 0 };
     }
 
     fn blockOf(blocks: *const Blocks, script: Script) ?Tailoring.Move {

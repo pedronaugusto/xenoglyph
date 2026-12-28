@@ -29,6 +29,8 @@ pub const Strength = enum {
     /// Case and variants: "a" < "A".
     tertiary,
     /// With `.shifted`, the punctuation and spaces set aside: "ab" < "a-b".
+    /// With a tailoring, what its rules have by `<<<<`: hiragana before
+    /// katakana in Japanese.
     quaternary,
     /// Then the texts' code points in NFD: canonically equivalent texts
     /// alone compare equal.
@@ -72,6 +74,9 @@ pub const Element = struct {
     tertiary: u32,
     variable: bool,
     case: Case = .of_weight,
+    /// The place `<<<<` gives after what is alike at the levels before; no
+    /// element of the root has one.
+    quaternary: u16 = 0,
 
     /// The case the case level and `case_first` read.
     pub const Case = enum {
@@ -133,6 +138,8 @@ pub const Tailoring = struct {
     moves: aegis.bounded.Array(Move, max_moves) = .init,
     /// Private: the characters `[suppressContractions]` names, first to last.
     suppressed: aegis.bounded.Array([2]u21, max_suppressed) = .init,
+    /// Private: whether a rule has `<<<<`.
+    quaternary: bool = false,
     /// Private: the settings the rules ask for.
     asked: Options = .{},
 
@@ -142,8 +149,9 @@ pub const Tailoring = struct {
     pub const max_scripts = 16;
     /// The most characters and ranges the rules' `[suppressContractions]` name.
     pub const max_suppressed = 16;
-    /// The scripts named, and the blocks between them.
-    const max_moves = (2 * max_scripts) + 1;
+    /// The groups before the scripts, the scripts named, and the blocks between
+    /// them.
+    const max_moves = (2 * max_scripts) + 6;
 
     /// A sequence and its elements, each a run of the arrays beside it.
     pub const Entry = struct {
@@ -151,6 +159,8 @@ pub const Tailoring = struct {
         elements: u32 = unplaced,
         key_len: u8,
         elements_len: u8 = 0,
+        /// Of the key, how much is the prefix a rule has before `|`.
+        prefix_len: u8 = 0,
 
         /// `elements` of a sequence whose rule `parse` has still to come to.
         pub const unplaced = std.math.maxInt(u32);
@@ -217,10 +227,13 @@ pub const Tailoring = struct {
     /// `e` with its primary weight where `[reorder]` puts it.
     fn moved(t: *const Tailoring, e: Element) Element {
         if (e.continues()) return e;
-        const high = e.primary >> 16;
+        // A number's go with the digits, though their high half is the primary
+        // of the character below them.
+        const digits = e.primary > number_primary and e.primary < zero_primary;
+        const high = (e.primary >> 16) + @intFromBool(digits);
         for (t.moves.constItems()) |m| if (high >= m.first and high < m.end) {
             var out = e;
-            out.primary = ((high - m.first + m.to) << 16) | (e.primary & 0xffff);
+            out.primary = ((high - m.first + m.to - @intFromBool(digits)) << 16) | (e.primary & 0xffff);
             return out;
         };
         return e;
@@ -239,7 +252,7 @@ pub const implicit_end = unassigned_base + (0x10ffff >> 15) + 1;
 
 /// The primary of the digit zero; every decimal digit's primary is zero's
 /// plus its value.
-const zero_primary = Element.unpack(tables.collation.get('0') & ~@as(u32, 2)).primary;
+pub const zero_primary = Element.unpack(tables.collation.get('0') & ~@as(u32, 2)).primary;
 
 /// The high half of a number's primaries: the primary just below the digit
 /// zero's, so a number sorts after every character below the digits and
@@ -616,7 +629,7 @@ fn weigh(comptime level: Level, e: Element, options: Options, after_variable: *b
         .secondary => e.secondary,
         .case => if (e.primary == 0 or e.tertiary == 0) 0 else 1 + caseRank(e, options),
         .tertiary => if (e.tertiary == 0 or options.case_first == .off) e.tertiary else (caseRank(e, options) << 21) | e.tertiary,
-        .quaternary => if (e.primary == 0 and e.secondary == 0 and e.tertiary == 0) 0 else 0xffff0000,
+        .quaternary => if (e.primary == 0 and e.secondary == 0 and e.tertiary == 0) 0 else 0xffff0000 | @as(u32, e.quaternary),
     };
 }
 
@@ -639,7 +652,8 @@ fn levels(options: Options) std.EnumSet(Level) {
     if (strength >= @backingInt(Strength.secondary)) set.insert(.secondary);
     if (options.case_level) set.insert(.case);
     if (strength >= @backingInt(Strength.tertiary)) set.insert(.tertiary);
-    if (strength >= @backingInt(Strength.quaternary) and options.alternate == .shifted) set.insert(.quaternary);
+    const apart = options.alternate == .shifted or (if (options.tailoring) |t| t.quaternary else false);
+    if (strength >= @backingInt(Strength.quaternary) and apart) set.insert(.quaternary);
     return set;
 }
 

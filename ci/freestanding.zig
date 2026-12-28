@@ -279,7 +279,7 @@ export fn xenoglyphCollation(a: [*]const u8, a_len: usize, b: [*]const u8, b_len
 export fn xenoglyphTailored(rules: [*]const u8, rules_len: usize, text: [*]const u8, len: usize, needle: [*]const u8, needle_len: usize, out: [*]u8, out_len: usize) isize {
     const collation = xenoglyph.collation;
     var room: xenoglyph.tailoring.Room(32) = .{};
-    const language = xenoglyph.tailoring.parse(rules[0..rules_len], room.buffers(), null) catch return -1;
+    const language = xenoglyph.tailoring.parse(rules[0..rules_len], &.{}, room.buffers(), null) catch return -1;
     var options = language.options();
     options.backwards = true;
     var w: std.Io.Writer = .fixed(out[0..out_len]);

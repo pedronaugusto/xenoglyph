@@ -30,8 +30,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `line.Options`, for `line.Iterator`: CSS's `line-break` as `strictness` (`.strict`, `.normal`, `.loose`, with
   `chinese_or_japanese`) and its `word-break` as `words` (`.normal`, `.break_all`, `.keep_all`). The defaults are UAX
   #14's rules, as before.
-- Sorting in a language's order: `tailoring.parse(rules, buffers, failed)` reads rules in CLDR's syntax (UTS #35, part
-  5) into a `collation.Tailoring`, `tailoring.Room(n)` is the memory for one, `Options.tailoring` takes it, and
+- Sorting in a language's order: `tailoring.parse(rules, imports, buffers, failed)` reads rules in CLDR's syntax (UTS
+  #35, part 5) into a `collation.Tailoring`, `tailoring.Room(n)` is the memory for one, `Options.tailoring` takes it, and
   `Tailoring.options` gives it with the settings the rules ask for. The languages' rules are not in the package.
 - Finding without case or accents: `collation.find(text, needle, options)` gives the first part of a text that is equal to
   another at `Options.strength`, as a span of whole grapheme clusters, and `collation.matches` each in turn.

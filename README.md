@@ -350,7 +350,7 @@ const xenoglyph = @import("xenoglyph");
 
 // Spanish has a letter ñ after n; the rules are CLDR's, or your own.
 var room: xenoglyph.tailoring.Room(8) = .{};
-const spanish = try xenoglyph.tailoring.parse("&N<\u{f1}<<<\u{d1}", room.buffers(), null);
+const spanish = try xenoglyph.tailoring.parse("&N<\u{f1}<<<\u{d1}", &.{}, room.buffers(), null);
 const compare = xenoglyph.collation.compare;
 std.debug.assert(compare("ca\u{f1}a", "canto", .{}) == .lt);
 std.debug.assert(compare("ca\u{f1}a", "canto", spanish.options()) == .gt);
@@ -630,18 +630,19 @@ begin as the needle does; at worst it takes the text's length times the
 needle's.
 
 A tailoring is a language's order as changes to the root's.
-`tailoring.parse(rules, buffers, failed)` reads it from rules in CLDR's syntax
-(UTS #35, part 5): resets, `[before n]`, the relations `<`, `<<`, `<<<` and `=`,
-starred lists with ranges, expansions, `\u0335` for a code point, `[last
-regular]`, `[reorder]` of scripts, `[suppressContractions]`, and the settings that are options here, which
+`tailoring.parse(rules, imports, buffers, failed)` reads it from rules in CLDR's
+syntax (UTS #35, part 5): resets, `[before n]`, the relations `<`, `<<`, `<<<`,
+`<<<<` and `=`, starred lists with ranges, expansions, prefixes, `\u0335` for a
+code point, `[last regular]` and the ignorable positions, `[reorder]` of scripts
+and of the groups before them, `[suppressContractions]`, `[import]` of the texts
+given as `imports`, and the settings that are options here, which
 `Tailoring.options` gives with the tailoring. The result lives in the caller's
-buffers; `tailoring.Room(n)` is a set of them for `n` sequences. A rule that is
-not read is refused as `error.Unsupported`: sequences after a prefix and `<<<<`,
-`[import]`, `[maxVariable]` and the other positions,
-the groups of `[reorder]` that are no script, and scripts whose weights are
-implicit, Han aside. Of the standard orders CLDR 49 has, that leaves out those
-of Arabic, Bosnian, Chinese, Church Slavonic, Galician, Japanese, Macedonian,
-Serbian and Urdu. The rules of the languages are data, and not in this package.
+buffers; `tailoring.Room(n)` is a set of them for `n` sequences. Every rule text
+of CLDR 49 is read, but for Chinese by strokes in its long form, which places
+more than the 65,535 sequences one tailoring holds; its short form is read. What
+the syntax has besides (`[maxVariable]`, the other positions, scripts whose
+weights are implicit, Han aside) is refused as `error.Unsupported`. The rules of
+the languages are data, and not in this package.
 A tailored sequence weighs as the root's character it follows with a place after
 it in 16 bits the root leaves free, so whatever no rule names sorts as in the
 root; a sort key made with a tailoring has seven bytes for most letters where
@@ -937,7 +938,7 @@ that writes takes its `*std.Io.Writer` first.
 | `collation.compare(a, b, options)` | How two texts sort in CLDR's root order or a tailoring's (UTS #10) |
 | `collation.sortKey(writer, text, options)` | Bytes that compare as the text sorts |
 | `collation.find(text, needle, options)`, `collation.matches` | The first part of a text equal to another at a strength, without case or accents; each of them |
-| `tailoring.parse(rules, buffers, failed)`, `tailoring.Room(n)` | A language's order from its rules (UTS #35), as a `collation.Tailoring`; buffers for one |
+| `tailoring.parse(rules, imports, buffers, failed)`, `tailoring.Room(n)` | A language's order from its rules (UTS #35), as a `collation.Tailoring`; buffers for one |
 | `Tailoring.options()` | The collation options a language's rules ask for, with its tailoring |
 | `security.skeleton(writer, text, options, buffers)`, `security.Skeleton` | A text's skeleton (UTS #39 §4), as shown in a direction or in logical order |
 | `security.confusable(a, b, options, buffers)` | Whether two texts are confusable, and single-, mixed- or whole-script |

@@ -131,7 +131,7 @@ buffers; `sortKey(writer, text, options)` writes bytes that compare as the strin
 ### Tailorings
 
 A language's order is the root's with changes, and CLDR publishes the changes as rules (UTS #35 part 5: `&N<ñ<<<Ñ`).
-`tailoring.parse(rules, buffers)` reads that text into the caller's buffers, and `Options.tailoring` takes the result.
+`tailoring.parse(rules, imports, buffers)` reads that text into the caller's buffers, and `Options.tailoring` takes the result.
 Rules and not weights are what is handed in: they name characters, so data written for one version of the root table
 holds for the next. The languages' rules themselves are data, and are not here.
 
@@ -148,13 +148,22 @@ holds for the next. The languages' rules themselves are data, and are not here.
   take the square of its length.
 - Text is always in NFD, so `ä` in a rule is a contraction of two code points, found as any other: contiguous, then
   across marks that do not block. There is no closure under canonical equivalence to make.
-- `[reorder]` moves a script's block of primary weights. The blocks are found from the root table and the Script
-  property when a rule asks; there is no table of them.
+- `[reorder]` moves a script's block of primary weights, or that of spaces, punctuation, symbols, currency signs or
+  digits. The blocks are found from the root table and the Script property when a rule asks; there is no table of them.
+  A number's elements stand one weight below the digits, so digits that move leave that one free before them.
 - `\uhhhh` is read as CLDR's text has it: the character, which still needs its quotation marks if it is syntax.
 - The settings a rule text gives (`[caseFirst upper]`, `[backwards 2]`) are options, which `Tailoring.options` hands
   back.
-- Refused by name rather than read as something else: prefixes and quaternary relations (Japanese alone uses them),
-  `[import]`, and reset positions other than `[last regular]` and the one with no weight.
+- A prefix (`か|ー`, Japanese) is a sequence of the prefix and what follows, weighing the prefix's elements and then its
+  own: what UTS #35 says it stands for. They are joined when all rules are read, since a later one may place the prefix.
+  `<<<<` is a place at the quaternary level, in 16 bits an element had free; without such a rule that level is there
+  only under `.shifted`, as before.
+- The root has nothing that weighs only at the tertiary level, so what rules put there has the one tertiary weight above
+  the root's (UTS #10, WF2). An accent before the root's first has a letter's own weight with a place in the upper half
+  of 16 bits, above those of the accents rules put after a letter.
+- `[import]` takes texts from a list the caller gives, with the names the rules write: which files there are and how a
+  language falls back is the caller's to know. Texts import one another eight deep, so one that imports itself ends.
+- Refused by name rather than read as something else: reset positions no language's rules have, and `[maxVariable]`.
 - `[suppressContractions]` is a short list of ranges the root's contractions are asked against, and takes back none of the
   rules' own: every language that has it says it first. The root's "l·" goes by its dot, which is how CLDR has it.
 

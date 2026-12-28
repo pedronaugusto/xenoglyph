@@ -32,14 +32,14 @@ fn expectOrder(want: Order, a: []const u8, b: []const u8, options: collation.Opt
 /// every one after it.
 fn expectAscending(rules: []const u8, texts: []const []const u8) !void {
     var room: tailoring.Room(64) = .{};
-    const language = try tailoring.parse(rules, room.buffers(), null);
+    const language = try tailoring.parse(rules, &.{}, room.buffers(), null);
     for (texts, 0..) |a, i| for (texts[i + 1 ..]) |b| try expectOrder(.lt, a, b, language.options());
 }
 
 /// Under `rules`, `a` and `b` are the same at `strength`.
 fn expectSame(rules: []const u8, strength: collation.Strength, a: []const u8, b: []const u8) !void {
     var room: tailoring.Room(64) = .{};
-    const language = try tailoring.parse(rules, room.buffers(), null);
+    const language = try tailoring.parse(rules, &.{}, room.buffers(), null);
     var options = language.options();
     options.strength = strength;
     try expectOrder(.eq, a, b, options);
@@ -115,11 +115,12 @@ test "a comment ends with its line, however that ends" {
 }
 
 test "what has no weight" {
-    // It can lend that to another character, and no place.
+    // It can lend that to another character, and has a place after it for an
+    // accent or a case, but none for a letter.
     try expectSame("&\u{ad}=x", .tertiary, "axb", "ab");
     try expectSame("&[last tertiary ignorable]=x", .tertiary, "axb", "ab");
     try expectRefused(error.InvalidReset, 3, "&\u{ad}<x");
-    try expectRefused(error.InvalidReset, 3, "&\u{ad}<<<x");
+    try expectAscending("&\u{ad}<<<x", &.{ "a", "ax", "a\u{301}", "b" });
 }
 
 test "thousands of resets, to one place and to the one before" {
@@ -139,7 +140,7 @@ test "thousands of resets, to one place and to the one before" {
     // read from the last to the first, and the second as it is written.
     for (0..count / 2) |k| try rules.writer.print("&a<{u}", .{@as(u21, @intCast(0x4e00 + k))});
     for (count / 2..count) |k| try rules.writer.print("&[before 1]b<{u}", .{@as(u21, @intCast(0x4e00 + k))});
-    const language = try tailoring.parse(rules.written(), buffers, null);
+    const language = try tailoring.parse(rules.written(), &.{}, buffers, null);
     const o = language.options();
     try expectOrder(.lt, "a", "\u{4e01}", o);
     try expectOrder(.gt, "\u{4e00}", "\u{4e01}", o);
@@ -151,7 +152,7 @@ test "thousands of resets, to one place and to the one before" {
 
 test "how long a sort key is" {
     var room: tailoring.Room(4) = .{};
-    const language = try tailoring.parse("&n<\u{f1}&a<<x<<<y", room.buffers(), null);
+    const language = try tailoring.parse("&n<\u{f1}&a<<x<<<y", &.{}, room.buffers(), null);
     var buffer: [64]u8 = undefined;
     for ([_][]const u8{ "bcd", "bcd", "b\u{f1}d", "bxd", "byd" }, [_]usize{ 19, 25, 25, 29, 32 }, 0..) |text, bytes, k| {
         var w: std.Io.Writer = .fixed(&buffer);
@@ -205,7 +206,7 @@ test "scripts in another order" {
 
 test "the settings a rule text gives" {
     var room: tailoring.Room(1) = .{};
-    const language = try tailoring.parse("[strength 2][alternate shifted][backwards 2][caseFirst lower][caseLevel on][numericOrdering on][normalization on]", room.buffers(), null);
+    const language = try tailoring.parse("[strength 2][alternate shifted][backwards 2][caseFirst lower][caseLevel on][numericOrdering on][normalization on]", &.{}, room.buffers(), null);
     const o = language.options();
     try std.testing.expectEqual(collation.Strength.secondary, o.strength);
     try std.testing.expect(o.alternate == .shifted and o.case_first == .lower);
@@ -223,7 +224,7 @@ test "the root's sequences that begin with a character suppressed weigh as their
     // The root has a letter of its own in \u{439}, \u{438} and a breve.
     try std.testing.expectEqual(Order.gt, collation.compare("\u{439}", "\u{438}", primary));
     var serbian_room: tailoring.Room(4) = .{};
-    const serbian = try tailoring.parse("[reorder Cyrl]\n[suppressContractions [\u{418}\u{438}]]&\u{434}<\u{452}", serbian_room.buffers(), null);
+    const serbian = try tailoring.parse("[reorder Cyrl]\n[suppressContractions [\u{418}\u{438}]]&\u{434}<\u{452}", &.{}, serbian_room.buffers(), null);
     var o = serbian.options();
     try std.testing.expectEqual(Order.gt, collation.compare("\u{439}", "\u{438}", o));
     try std.testing.expectEqual(Order.lt, collation.compare("\u{439}", "\u{43a}", o));
@@ -235,23 +236,154 @@ test "the root's sequences that begin with a character suppressed weigh as their
     const written = "\u{e40}\u{e01}";
     try std.testing.expectEqual(Order.lt, collation.compare(written, "\u{e02}", primary));
     var thai_room: tailoring.Room(1) = .{};
-    const search = try tailoring.parse("[suppressContractions [\u{e40}-\u{e44} \u{ec0}-\u{ec4} \u{aab5}\\u19B5-\\u19B7]]", thai_room.buffers(), null);
+    const search = try tailoring.parse("[suppressContractions [\u{e40}-\u{e44} \u{ec0}-\u{ec4} \u{aab5}\\u19B5-\\u19B7]]", &.{}, thai_room.buffers(), null);
     o = search.options();
     o.strength = .primary;
     try std.testing.expectEqual(Order.gt, collation.compare(written, "\u{e02}", o));
     // The root's "l\u{b7}" is a middle dot after an l: the dot is what is named.
     try std.testing.expectEqual(Order.eq, collation.compare("l\u{b7}", "l", primary));
-    const dot = try tailoring.parse("[suppressContractions [\u{b7}\u{387}]]", thai_room.buffers(), null);
+    const dot = try tailoring.parse("[suppressContractions [\u{b7}\u{387}]]", &.{}, thai_room.buffers(), null);
     o = dot.options();
     o.strength = .primary;
     try std.testing.expectEqual(Order.gt, collation.compare("l\u{b7}", "l", o));
+}
+
+test "rules of other texts stand where [import] names them" {
+    const imports = [_]tailoring.Import{
+        .{ .name = "hr", .rules = "[reorder Latn Cyrl]&C<\u{10d}<<<\u{10c}" },
+        .{ .name = "both", .rules = "[import hr]&D<dz" },
+        .{ .name = "round", .rules = "&a<b[import round]" },
+        .{ .name = "wrong", .rules = "&a<b  <" },
+    };
+    var room: tailoring.Room(8) = .{};
+    const language = try tailoring.parse("[import both]&dz<q", &imports, room.buffers(), null);
+    const words = [_][]const u8{ "c", "\u{10d}", "\u{10c}", "d", "dz", "q", "e", "\u{431}" };
+    for (words[0 .. words.len - 1], words[1..]) |a, b| try expectOrder(.lt, a, b, language.options());
+    var failed: @import("../domains.zig").Bytes = .fromRaw(0);
+    try std.testing.expectError(error.MissingImport, tailoring.parse("&a<b [import none]", &imports, room.buffers(), &failed));
+    try std.testing.expectEqual(5, failed.raw());
+    // An error in what is imported is at its import; a text that imports itself ends.
+    try std.testing.expectError(error.InvalidRule, tailoring.parse("&a<b [import wrong]", &imports, room.buffers(), &failed));
+    try std.testing.expectEqual(5, failed.raw());
+    var more: tailoring.Room(32) = .{};
+    try std.testing.expectError(error.MissingImport, tailoring.parse("[import round]", &imports, more.buffers(), null));
+}
+
+test "what has no letter's weight is placed among the accents, and below them" {
+    var room: tailoring.Room(8) = .{};
+    // Arabic: vowel marks count as case does, and after it.
+    const arabic = try tailoring.parse("&[last secondary ignorable]<<<\u{64b}<<<\u{64c}", &.{}, room.buffers(), null);
+    var o = arabic.options();
+    const word = "\u{628}\u{62a}";
+    const marked = "\u{628}\u{64b}\u{62a}";
+    const other = "\u{628}\u{64c}\u{62a}";
+    try expectOrder(.lt, word, marked, o);
+    try expectOrder(.lt, marked, other, o);
+    try expectOrder(.gt, "\u{628}\u{62c}", other, o);
+    o.strength = .secondary;
+    try expectOrder(.eq, word, marked, o);
+    // Without the rule a mark is an accent.
+    try expectOrder(.lt, word, marked, .{ .strength = .secondary });
+    // Urdu puts them after what has no weight at all.
+    const urdu = try tailoring.parse("&[last tertiary ignorable]<<<\u{610}<<<\u{611}", &.{}, room.buffers(), null);
+    try expectOrder(.lt, word, "\u{628}\u{610}\u{62a}", urdu.options());
+    try expectOrder(.lt, "\u{628}\u{610}\u{62a}", "\u{628}\u{611}\u{62a}", urdu.options());
+    // An accent before all the root's, and one after them.
+    const accents = try tailoring.parse("&[first secondary ignorable]<<x&[last primary ignorable]<<y&[first primary ignorable]=z", &.{}, room.buffers(), null);
+    const ascending = [_][]const u8{ "a", "ax", "az", "a\u{301}", "ay", "b" };
+    for (ascending[0 .. ascending.len - 1], ascending[1..]) |a, b| try expectOrder(.lt, a, b, accents.options());
+    // A letter has no place among them.
+    try expectRefused(error.InvalidReset, 27, "&[last secondary ignorable]<b");
+    try expectRefused(error.InvalidReset, 37, "&[before 2][last tertiary ignorable] <<b");
+}
+
+test "the weights of the root's accents are what the positions among them say" {
+    var least: u32 = std.math.maxInt(u32);
+    var most: u32 = 0;
+    for (0..0x110000) |cp| {
+        var buffer: [4]u8 = undefined;
+        const len = std.unicode.utf8Encode(@intCast(cp), &buffer) catch continue;
+        var it: collation.Elements = .init(buffer[0..len], .{});
+        while (it.next()) |element| {
+            if (element.primary != 0) try std.testing.expect(element.secondary == collation.Element.common_secondary or element.continues());
+            try std.testing.expect(element.tertiary < 0x1f << 16);
+            if (element.primary != 0 or element.secondary == 0) continue;
+            least = @min(least, element.secondary);
+            most = @max(most, element.secondary);
+        }
+    }
+    try std.testing.expectEqual(0x21 << 16, least);
+    try std.testing.expectEqual(0x127 << 16, most);
+}
+
+test "[reorder] moves what is before the letters where it names it" {
+    const greek = "\u{3b1}";
+    try expectAscending("[reorder others digit]", &.{ " ", "_", "`", "$", "a", greek, "\u{4e00}", "1", "2" });
+    try expectAscending("[reorder digit]", &.{ " ", "_", "`", "$", "1", "2", "a", greek });
+    try expectAscending("[reorder Latn digit]", &.{ " ", "$", "a", "1", greek });
+    try expectAscending("[reorder currency others space]", &.{ "_", "`", "1", "$", "a", greek, " " });
+    // A number goes with the digits, before what only looks like one.
+    try expectAscending("[reorder others digit][numericOrdering on]", &.{ "$", "\u{20ac}", "z", "\u{4e00}", "2", "10", "\u{2070}" });
+    try expectAscending("[reorder currency digit][numericOrdering on]&'$'<q", &.{ " ", "$", "q", "2", "10", "a" });
+}
+
+test "every currency sign, digit and space of the root is in the group it is named for" {
+    const properties = @import("../properties.zig");
+    const groups = [_]struct { first: u21, next: u21, category: properties.GeneralCategory }{
+        .{ .first = '\t', .next = '_', .category = .space_separator },
+        .{ .first = 0xa4, .next = '0', .category = .currency_symbol },
+        .{ .first = '0', .next = 'a', .category = .decimal_number },
+    };
+    for (groups) |g| {
+        const first = collation.rootElement(g.first).?.primary;
+        const next = collation.rootElement(g.next).?.primary;
+        for (0..0x110000) |cp| {
+            if (properties.generalCategory(@intCast(cp)) != g.category) continue;
+            const element = collation.rootElement(@intCast(cp)) orelse continue;
+            if (element.primary == 0) continue;
+            try std.testing.expect(element.primary >= first and element.primary < next);
+        }
+    }
+}
+
+test "a place that holds after a prefix, and a level below case: Japanese" {
+    var room: tailoring.Room(32) = .{};
+    // CLDR's rules for a, i, ka and ha: the length mark weighs as the vowel before it, below its small kana.
+    const rules = "[reorder Latn Kana Hani]&\u{309d}<<<<\u{30fd}" ++
+        "&[before 3]\u{3041}<<<\u{3041}|\u{30fc}=\u{3042}|\u{30fc}=\u{304b}|\u{30fc}=\u{306f}|\u{30fc}<<<<\u{30ab}|\u{30fc}=\u{30a2}|\u{30fc}" ++
+        "&[before 3]\u{306f}<<<\u{306f}|\u{309d}<<<<\u{30cf}|\u{30fd}" ++
+        "&\u{3042}<<<<\u{30a2}&\u{3044}<<<<\u{30a4}&\u{304b}<<<<\u{30ab}&\u{306f}<<<<\u{30cf}";
+    const japanese = try tailoring.parse(rules, &.{}, room.buffers(), null);
+    var o = japanese.options();
+    const ascending = [_][]const u8{ "z", "\u{3042}", "\u{304b}\u{30fc}", "\u{304b}\u{3042}", "\u{304b}\u{3044}", "\u{306f}\u{309d}", "\u{306f}\u{306f}", "\u{4e00}" };
+    for (ascending[0 .. ascending.len - 1], ascending[1..]) |a, b| try expectOrder(.lt, a, b, o);
+    // The two syllabaries are alike but at the fourth level, prefixes too.
+    const alike = [_][2][]const u8{ .{ "\u{304b}", "\u{30ab}" }, .{ "\u{304b}\u{30fc}", "\u{30ab}\u{30fc}" }, .{ "\u{306f}\u{309d}", "\u{30cf}\u{30fd}" } };
+    for (alike) |pair| try expectOrder(.eq, pair[0], pair[1], o);
+    o.strength = .quaternary;
+    for (alike) |pair| try expectOrder(.lt, pair[0], pair[1], o);
+    // The mark alone has no such place.
+    try expectOrder(collation.compare("x\u{30fc}", "x\u{3042}", .{}), "x\u{30fc}", "x\u{3042}", japanese.options());
+}
+
+test "a prefix weighs what the last rule for it says, and may have one of its own" {
+    var room: tailoring.Room(8) = .{};
+    try expectRefused(error.InvalidRule, 6, "&z<a|b|c");
+    const language = try tailoring.parse("&z<a|b&y<ab|c&x<a", &.{}, room.buffers(), null);
+    const o = language.options();
+    // "ab" is an a after x and a b after z; "abc" goes on with a c after y.
+    try expectOrder(.gt, "ab", "x", o);
+    try expectOrder(.lt, "ab", "y", o);
+    try expectOrder(.gt, "ab", "az", o);
+    try expectOrder(.lt, "abc", "abz", o);
+    try expectOrder(.gt, "abc", "aby", o);
 }
 
 fn expectRefused(want: tailoring.ParseError, at: usize, rules: []const u8) !void {
     errdefer std.debug.print("rules: {s}\n", .{rules});
     var room: tailoring.Room(8) = .{};
     var failed: @import("../domains.zig").Bytes = .fromRaw(0);
-    try std.testing.expectError(want, tailoring.parse(rules, room.buffers(), &failed));
+    try std.testing.expectError(want, tailoring.parse(rules, &.{}, room.buffers(), &failed));
     try std.testing.expectEqual(at, failed.raw());
 }
 
@@ -288,9 +420,12 @@ test "what is refused, and where" {
     try expectRefused(error.InvalidReset, 3, "&\u{301}<b");
     try expectRefused(error.InvalidReset, 13, "&[before 1]a <<b");
     try expectRefused(error.InvalidReset, 16, "&[before 2]a<<b <c");
-    try expectRefused(error.Unsupported, 2, "&a<<<<b");
-    try expectRefused(error.Unsupported, 4, "&a<b|c");
-    try expectRefused(error.Unsupported, 0, "[import de-u-co-phonebk]");
+    try expectRefused(error.InvalidRule, 2, "&a<<<<<b");
+    try expectRefused(error.InvalidRule, 5, "&a<b|");
+    try expectRefused(error.InvalidRule, 3, "&a<|b");
+    try expectRefused(error.TooLong, 2, "&a<abcdefgh|ijklmnopq");
+    try expectRefused(error.MissingImport, 0, "[import de-u-co-phonebk]");
+    try expectRefused(error.InvalidRule, 0, "[import]");
     try expectRefused(error.InvalidRule, 0, "[suppressContractions ab]");
     try expectRefused(error.InvalidRule, 0, "[suppressContractions []]");
     try expectRefused(error.InvalidRule, 0, "[suppressContractions [a]");
@@ -302,7 +437,7 @@ test "what is refused, and where" {
     // It takes back what the root has, not what a rule placed.
     try expectRefused(error.Unsupported, 5, "&a<ch[suppressContractions [c]]");
     try expectRefused(error.TooLong, 0, "[suppressContractions [abcdefghijklmnop q]]");
-    try expectRefused(error.Unsupported, 0, "[reorder digit]");
+    try expectRefused(error.InvalidRule, 0, "[reorder digit Latn digit]");
     try expectRefused(error.Unsupported, 0, "[reorder Tang]");
     try expectRefused(error.Unsupported, 1, "&[first variable]<b");
     try expectRefused(error.TooLong, 2, "&a<abcdefghijklmnopq");
@@ -310,33 +445,33 @@ test "what is refused, and where" {
 
 test "a sequence of the most code points, and one element too many" {
     var room: tailoring.Room(8) = .{};
-    _ = try tailoring.parse("&a<abcdefghijklmnop", room.buffers(), null);
+    _ = try tailoring.parse("&a<abcdefghijklmnop", &.{}, room.buffers(), null);
     // U+FDFA has 18 elements in the root.
-    try std.testing.expectError(error.TooLong, tailoring.parse("&\u{fdfa}\u{fdfa}<b", room.buffers(), null));
+    try std.testing.expectError(error.TooLong, tailoring.parse("&\u{fdfa}\u{fdfa}<b", &.{}, room.buffers(), null));
 }
 
 test "buffers too small in any one part are refused, and just enough are taken" {
     const rules = "&N<\u{f1}<<<\u{d1}&C<ch/x";
     var room: tailoring.Room(16) = .{};
     const whole = room.buffers();
-    _ = try tailoring.parse(rules, whole, null);
+    _ = try tailoring.parse(rules, &.{}, whole, null);
     // Three sequences of two code points; elements 1, 1 and 2; a node each;
     // the lists after n, after ñ's case, and after c.
     const needs = .{ .entries = 3, .code_points = 6, .elements = 4, .nodes = 3, .families = 3 };
     inline for (@typeInfo(tailoring.Buffers).@"struct".field_names) |name| {
         var less = whole;
         @field(less, name) = @field(whole, name)[0..@field(needs, name)];
-        _ = try tailoring.parse(rules, less, null);
+        _ = try tailoring.parse(rules, &.{}, less, null);
         for (0..@field(needs, name)) |n| {
             @field(less, name) = @field(whole, name)[0..n];
-            try std.testing.expectError(error.OutOfRoom, tailoring.parse(rules, less, null));
+            try std.testing.expectError(error.OutOfRoom, tailoring.parse(rules, &.{}, less, null));
         }
     }
 }
 
 test "finding by a language's letters" {
     var room: tailoring.Room(8) = .{};
-    const spanish = try tailoring.parse("&N<\u{f1}<<<\u{d1}[strength 1]", room.buffers(), null);
+    const spanish = try tailoring.parse("&N<\u{f1}<<<\u{d1}[strength 1]", &.{}, room.buffers(), null);
     const text = "ma\u{f1}ana MANANA";
     const found = collation.find(text, "manana", spanish.options()).?;
     try std.testing.expectEqualStrings("MANANA", found.of(text));
@@ -353,11 +488,12 @@ const languages = [_][]const u8{
     "[reorder Cyrl][backwards 2]&H<ch<<<cH<<<Ch<<<CH&[before 1]a<q",
     "[caseFirst upper]&a<<<h/c&'-'<s\u{301}&\u{4e00}<<z",
     "[suppressContractions [\u{438}\u{e40}-\u{e44}]]&c<ch",
+    "[reorder others digit]&[last secondary ignorable]<<<\u{301}&[first secondary ignorable]<<\u{308}&a<<<<q&c<a|h<<<<s|h/z",
 };
 
 fn keysAgree(_: void, case: *shakedown.Case) anyerror!void {
     var room: tailoring.Room(32) = .{};
-    const language = try tailoring.parse(gen.oneOf(case.source, []const u8, &languages), room.buffers(), null);
+    const language = try tailoring.parse(gen.oneOf(case.source, []const u8, &languages), &.{}, room.buffers(), null);
     var o = language.options();
     o.strength = gen.oneOf(case.source, collation.Strength, std.enums.values(collation.Strength));
     if (gen.boolean(case.source)) o.alternate = .shifted;
@@ -382,7 +518,7 @@ test "under a tailoring sort keys order texts as compare does, shared beginnings
 }
 
 /// Pieces of rules, so that many texts of them are rules.
-const syntax = [_][]const u8{ "&", "<", "<<", "<<<", "=", "*", "-", "/", "|", "'", "\\", "\\u0335", "\\u", "#", "\n", " ", "[", "]", "[before 1]", "[before 2]", "[last regular]", "[reorder Grek]", "[reorder Zzzz Latn]", "[backwards 2]", "[suppressContractions [", "]]", "a", "b", "ch", "\u{e4}", "\u{301}", "\u{4e00}", "0", "\u{fdfa}", "\xf0\x9f" };
+const syntax = [_][]const u8{ "&", "<", "<<", "<<<", "=", "*", "-", "/", "|", "'", "\\", "\\u0335", "\\u", "#", "\n", " ", "[", "]", "[before 1]", "[before 2]", "[last regular]", "[reorder Grek]", "[reorder Zzzz Latn]", "[backwards 2]", "[reorder others digit]", "[last secondary ignorable]", "[first primary ignorable]", "<<<<", "[suppressContractions [", "]]", "a", "b", "ch", "\u{e4}", "\u{301}", "\u{4e00}", "0", "\u{fdfa}", "\xf0\x9f" };
 
 fn anyRules(_: void, case: *shakedown.Case) anyerror!void {
     var rules: std.ArrayList(u8) = .empty;
@@ -390,7 +526,7 @@ fn anyRules(_: void, case: *shakedown.Case) anyerror!void {
     case.note("rules: {s}", .{rules.items});
     var room: tailoring.Room(12) = .{};
     var failed: @import("../domains.zig").Bytes = .fromRaw(0);
-    const language = tailoring.parse(rules.items, room.buffers(), &failed) catch {
+    const language = tailoring.parse(rules.items, &.{}, room.buffers(), &failed) catch {
         try std.testing.expect(failed.compare(.fromRaw(rules.items.len)) != .gt);
         return;
     };
