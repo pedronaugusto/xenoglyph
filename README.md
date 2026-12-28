@@ -306,6 +306,19 @@ std.debug.assert(std.mem.eql(u8, w.buffered(), "\u{80}"));
 ```
 <!-- END GENERATED -->
 
+The encoding of bytes that do not say it, as a guess:
+
+<!-- BEGIN GENERATED zig build docs -- guessing -->
+```zig
+const xenoglyph = @import("xenoglyph");
+
+// Bytes nothing names the encoding of, and what the guess rests on.
+const guess = xenoglyph.guess.encoding("\xcf\xf0\xe8\xe2\xe5\xf2, \xec\xe8\xf0", .{});
+std.debug.assert(guess.encoding == .windows_1251 and guess.basis == .reading);
+std.debug.assert(xenoglyph.guess.encoding("caf\u{e9}", .{}).basis == .valid_utf_8);
+```
+<!-- END GENERATED -->
+
 Collation, CLDR's root order, compared or as sort keys:
 
 <!-- BEGIN GENERATED zig build docs -- collation -->
@@ -549,6 +562,25 @@ pointers made by the generator (the first pointer; for Shift_JIS the first
 outside NEC's selection of IBM extensions, kept as a 373-entry list beside the
 jis0208 trie; for Big5 the last pointer for six code points). EUC-JP and
 ISO-2022-JP share jis0208's tables.
+
+`guess.encoding(bytes, options)` guesses the encoding of bytes nothing names it
+for, and gives what the guess rests on (`Basis`), the strongest first: a byte
+order mark, the zero bytes of UTF-16, an escape of ISO-2022-JP, nothing but
+ASCII, well-formed UTF-8, and last how the bytes read. For that each candidate
+that decodes them is rated by what comes out: an encoding of two bytes by the
+rows its standard keeps for the common characters, one of single bytes by
+whether its letters stand together as words do (one script, no capital after a
+small letter, no symbol against a letter). There are no letter frequencies, so
+encodings that read the same letters are not told apart: windows-1252 stands for
+the other Latin ones, windows-1250 is taken only where windows-1252 reads
+symbols or controls in a word, windows-1253 before ISO-8859-7, and a word or two
+of Han, or Cyrillic in capitals alone, can read perfectly in the wrong one.
+`Options.candidates` is the caller's list, the first taken of two that read
+alike; the default is `guess.candidates`: windows-1252, windows-1250,
+ISO-8859-2, windows-1255, windows-1251, windows-1253, ISO-8859-7, EUC-KR,
+gb18030, EUC-JP, Shift_JIS, Big5, KOI8-U, IBM866, ISO-8859-5, x-mac-cyrillic,
+windows-1256, ISO-8859-6 and windows-874. UTF-16 with no mark and no ASCII in it
+is not recognized.
 
 ### Collation
 
@@ -891,6 +923,7 @@ that writes takes its `*std.Io.Writer` first.
 | `encoding.forLabel(label)`, `encoding.labels()`, `encoding.name(e)` | The encoding a label names; every label with its encoding; an encoding's name in the standard |
 | `encoding.decode(writer, e, bytes, options)`, `encoding.Decoder` | Bytes in an encoding to UTF-8, whole or in pieces; replacement or fatal errors, BOM sniffing |
 | `encoding.encode(writer, e, text, options)`, `encoding.Encoder` | UTF-8 to an encoding, whole or in pieces; HTML references or fatal errors for what it lacks |
+| `guess.encoding(bytes, options)`, `guess.Basis` | The encoding bytes are most likely in, and what the guess rests on |
 | `encoding.outputEncoding(e)`, `encoding.asciiCompatible(e)` | The encoding a form or URL is encoded in; whether ASCII is itself in it |
 | `collation.compare(a, b, options)` | How two texts sort in CLDR's root order or a tailoring's (UTS #10) |
 | `collation.sortKey(writer, text, options)` | Bytes that compare as the text sorts |

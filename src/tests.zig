@@ -12,6 +12,7 @@ test {
     _ = @import("punycode.zig");
     _ = @import("bidi.zig");
     _ = @import("encoding.zig");
+    _ = @import("guess.zig");
     _ = @import("collation.zig");
     _ = @import("tailoring.zig");
     _ = @import("security.zig");
@@ -24,6 +25,7 @@ test {
     _ = @import("testing/case_test.zig");
     _ = @import("testing/bidi_test.zig");
     _ = @import("testing/encoding_test.zig");
+    _ = @import("testing/guess_test.zig");
     _ = @import("testing/collation_test.zig");
     _ = @import("testing/tailoring_test.zig");
     _ = @import("testing/security_test.zig");

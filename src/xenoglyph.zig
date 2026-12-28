@@ -21,6 +21,7 @@ pub const idna = @import("idna.zig");
 pub const punycode = @import("punycode.zig");
 pub const bidi = @import("bidi.zig");
 pub const encoding = @import("encoding.zig");
+pub const guess = @import("guess.zig");
 pub const collation = @import("collation.zig");
 pub const tailoring = @import("tailoring.zig");
 pub const security = @import("security.zig");

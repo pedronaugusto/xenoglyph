@@ -26,6 +26,7 @@ pub fn main() !void {
     wrapping();
     bidirectional();
     try encodings();
+    guessing();
     try collating();
     try tailored();
     finding();
@@ -236,6 +237,15 @@ fn encodings() !void {
     try decoder.decode(&w, "\x81\x30", true);
     std.debug.assert(std.mem.eql(u8, w.buffered(), "\u{80}"));
     // --- README:encoding ---
+}
+
+fn guessing() void {
+    // --- README:guessing ---
+    // Bytes nothing names the encoding of, and what the guess rests on.
+    const guess = xenoglyph.guess.encoding("\xcf\xf0\xe8\xe2\xe5\xf2, \xec\xe8\xf0", .{});
+    std.debug.assert(guess.encoding == .windows_1251 and guess.basis == .reading);
+    std.debug.assert(xenoglyph.guess.encoding("caf\u{e9}", .{}).basis == .valid_utf_8);
+    // --- README:guessing ---
 }
 
 fn collating() !void {

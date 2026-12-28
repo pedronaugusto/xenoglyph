@@ -18,6 +18,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `guess.encoding(bytes, options)` guesses the encoding of bytes that nothing names it for, with what the guess rests on
+  (`guess.Basis`: a byte order mark, UTF-16's zero bytes, ISO-2022-JP's escapes, ASCII, valid UTF-8, or how the bytes
+  read in each of `Options.candidates`) and how well they read.
 - `normalize.stripAccents(w, text)` writes a text without its accents, in NFC, and `normalize.Unaccented` gives its code
   points. Letters of their own (ø, ß), overlays and the marks of a script's own spelling stay.
 - `line.Options`, for `line.Iterator`: CSS's `line-break` as `strictness` (`.strict`, `.normal`, `.loose`, with
