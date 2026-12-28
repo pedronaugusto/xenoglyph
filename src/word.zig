@@ -105,7 +105,8 @@ pub fn boundaryBefore(bytes: []const u8, offset: Bytes) Bytes {
 /// pointer. Null at the end of the text and past it, where there is no byte.
 pub fn spanAt(bytes: []const u8, offset: Bytes) ?Span {
     if (offset.compare(.fromRaw(bytes.len)) != .lt) return null;
-    const start = startOf(bytes, offset.saturatingAdd(.fromRaw(1)).raw(), false);
+    const after = offset.add(.fromRaw(1)) catch aegis.assert.never("an offset inside the text has one after it");
+    const start = startOf(bytes, after.raw(), false);
     return .{ .start = .fromRaw(start), .end = .fromRaw(endOf(bytes, start)) };
 }
 
