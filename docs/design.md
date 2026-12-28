@@ -94,8 +94,8 @@ UTF-16, ISO-2022-JP's escapes, nothing but ASCII, well-formed UTF-8, and last ho
 - For the last, each candidate must decode the bytes without an error, and is then rated by what it makes of them. A
   double-byte encoding is rated by the rows its standard keeps for common characters (kana, hangul, the first level of
   Han), a single-byte one by whether the letters stand together: one script in a word, no capital after a small letter,
-  no symbol against them. These are facts of the standards and of the character properties; there are no letter frequencies,
-  which would be a table by language.
+  no symbol against them. These are facts of the standards and of the character properties; there are no letter
+  frequencies, which would be a table by language.
 - So encodings that differ only in which accented letters they hold are not told apart: windows-1252 stands for the
   Latin ones except where windows-1250 or ISO-8859-2 reads letters that it reads as symbols. The README lists the
   candidates.
