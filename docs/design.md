@@ -40,15 +40,21 @@ half a cluster as something else.
 
 ## Line breaking (UAX #14)
 
-`line.Iterator(options)` takes CSS Text 3's two choices at compile time: `strictness` (§5.3) and `words` (§5.2). They
-change what class the rules read of a code point and two of the rules, never the rules' order, so there is one set of
-rules. The defaults are UAX #14 as it stands, which is CSS's `strict`.
+`line.Iterator(options)` takes CSS Text 3's two choices: `strictness` (`line-break`, §5.2) and `words` (`word-break`,
+§5.1). They change what class the rules read of a code point and two of the rules, never the rules' order, so there is
+one set of rules. The defaults are UAX #14 as it stands, which is CSS's `strict`. They are given at compile time, as
+`grapheme.Iterator`'s are, since a value at run time would link the tables of every choice; code that names the type of
+the default one writes `line.Iterator(.{})`, and code that calls `iterate` names nothing.
 
 - The generated record holds the class LB1 resolves, where a conditional Japanese starter is a nonstarter. An option
   that needs the class before that reads the Line_Break property, and only for a nonstarter; one that needs the width
   reads East_Asian_Width. Neither table is linked by a program that keeps the defaults.
 - `.break_all` reads letters and digits as ideographs, and then asks the cluster rules too, since a syllable or a
   conjunct is letters and must hold.
+- Small kana may begin a line under `.loose` alone, which is CSS Text 3 since its draft of August 2026. UAX #14 (class
+  CJ) and ICU still give them to `normal`.
+- Where `.loose` reads a character as an ideograph, the rules are asked again with the character as it is, and either
+  break counts: a looser line keeps the breaks of the default one.
 - CSS's `anywhere` is a break between any two clusters: `graphemes` is that already.
 
 ## Bidirectional text (UAX #9)

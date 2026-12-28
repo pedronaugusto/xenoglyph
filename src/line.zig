@@ -25,8 +25,10 @@ const Line = classes.Line;
 pub const Span = grapheme.Span;
 
 /// Where lines break beyond UAX #14's default rules, which the default values
-/// are: CSS Text 3's `line-break` (§5.3) and `word-break` (§5.2). What the
-/// options do not ask for is not compiled in.
+/// are: `line-break` and `word-break` of CSS Text 3 ("Line Breaking
+/// Strictness", §5.2, and "Breaking Rules for Letters", §5.1, of the Candidate
+/// Recommendation Draft of 14 August 2026). What the options do not ask for is
+/// not compiled in.
 pub const Options = struct {
     /// What may begin a line of Chinese or Japanese.
     strictness: Strictness = .strict,
@@ -41,12 +43,14 @@ pub const Options = struct {
         /// No line begins with a small kana, a prolonged sound mark or any
         /// other nonstarter: the default rules.
         strict,
-        /// Small kana and the prolonged sound mark (Line_Break CJ) are as
-        /// other kana. In Chinese or Japanese a line may also begin with
-        /// U+301C WAVE DASH and U+30A0 KATAKANA-HIRAGANA DOUBLE HYPHEN.
+        /// In Chinese or Japanese a line may begin with U+301C WAVE DASH and
+        /// U+30A0 KATAKANA-HIRAGANA DOUBLE HYPHEN; in other text this is
+        /// `.strict`. A line does not begin with a small kana: CSS moved those
+        /// to `loose` in 2026, where UAX #14 and older CSS had them here.
         normal,
-        /// As `.normal`, for short lines. A line may also begin with an
-        /// iteration mark (々, 〻, ゝ, ゞ, ヽ, ヾ), with U+2010 HYPHEN or
+        /// As `.normal`, for short lines. Small kana and the prolonged sound
+        /// mark (Line_Break CJ) are as other kana. A line may also begin with
+        /// an iteration mark (々, 〻, ゝ, ゞ, ヽ, ヾ), with U+2010 HYPHEN or
         /// U+2013 EN DASH after an ideograph, and break between two leaders
         /// or ellipses. In Chinese or Japanese it may also begin with a
         /// centered mark (・ ： ； ･ ‼ ⁇ ⁈ ⁉ ！ ？) or a wide suffix (％),
@@ -212,7 +216,7 @@ inline fn read(comptime options: Options, bytes: []const u8) Reading {
         .len = d.len,
         .code_point = d.code_point,
     };
-    if (options.strictness != .strict) loosen(options, &r);
+    if (comptime loosens(options)) loosen(options, &r);
     switch (options.words) {
         .normal => {},
         .break_all => if (wordClass(r.record.class)) {
@@ -224,14 +228,21 @@ inline fn read(comptime options: Options, bytes: []const u8) Reading {
     return r;
 }
 
-/// `strictness` below `.strict` (CSS Text 3 §5.3), for what is not ASCII.
+/// Whether `strictness` allows any break the default rules do not.
+fn loosens(options: Options) bool {
+    return switch (options.strictness) {
+        .strict => false,
+        .normal => options.chinese_or_japanese,
+        .loose => true,
+    };
+}
+
+/// What CSS Text 3 lists for `line-break: normal` and `loose` (§5.2).
 fn loosen(comptime options: Options, r: *Reading) void {
     const cp = r.code_point;
     const loose = options.strictness == .loose;
     switch (r.record.class) {
-        .nonstarter => if (properties.lineBreak(cp) == .conditional_japanese_starter) {
-            r.record.class = .ideographic;
-        } else switch (cp) {
+        .nonstarter => switch (cp) {
             0x301c, 0x30a0 => if (options.chinese_or_japanese) {
                 r.traits.freed = .always;
             },
@@ -241,7 +252,9 @@ fn loosen(comptime options: Options, r: *Reading) void {
             0x30fb, 0xff1a, 0xff1b, 0xff65, 0x203c, 0x2047, 0x2048, 0x2049 => if (loose and options.chinese_or_japanese) {
                 r.traits.freed = .always;
             },
-            else => {},
+            else => if (loose and properties.lineBreak(cp) == .conditional_japanese_starter) {
+                r.record.class = .ideographic;
+            },
         },
         .exclamation => if (loose and options.chinese_or_japanese and (cp == 0xff01 or cp == 0xff1f)) {
             r.traits.freed = .always;
@@ -293,32 +306,38 @@ const Decision = enum { mandatory, allowed, prohibited };
 /// change them. `cluster` is whether a grapheme cluster starts there, read
 /// only under `.break_all`.
 inline fn decideReading(comptime options: Options, b: *const Behind, r: Reading, bytes: []const u8, end: usize, cluster: bool) Decision {
-    var record = r.record;
-    var behind = b;
-    var changed: Behind = undefined;
-    if (options.strictness == .loose or (options.strictness == .normal and options.chinese_or_japanese)) {
-        const free = switch (r.traits.freed) {
-            .never => false,
-            .always => true,
-            .after_ideograph => b.lastIs(.ideographic),
-            .after_inseparable => b.lastIs(.inseparable),
-        };
-        if (free) record.class = .ideographic;
-        if (b.ends_line) if (b.last) |last| {
-            var read_as = last;
-            read_as.class = .ideographic;
-            changed = b.*;
-            changed.last = read_as;
-            behind = &changed;
-        };
-    }
-    const decision = decide(behind, record, bytes, end);
+    const decision = if (comptime loosens(options)) decideLoose(b, r, bytes, end) else decide(b, r.record, bytes, end);
     if (decision != .allowed) return decision;
     return switch (options.words) {
         .normal => .allowed,
         .break_all => if (cluster) .allowed else .prohibited,
         .keep_all => if (b.in_word and r.traits.in_word) .prohibited else .allowed,
     };
+}
+
+/// The rules at the position before `r` where a character beside it may be
+/// one that `strictness` lets a line begin or end with. That is a break the
+/// rules have with the character read as an ideograph, or as it is: "$％" may
+/// break either way by its own classes, and not between a prefix and an
+/// ideograph.
+fn decideLoose(b: *const Behind, r: Reading, bytes: []const u8, end: usize) Decision {
+    const free = switch (r.traits.freed) {
+        .never => false,
+        .always => true,
+        .after_ideograph => b.lastIs(.ideographic),
+        .after_inseparable => b.lastIs(.inseparable),
+    };
+    if (free or b.ends_line) {
+        var record = r.record;
+        if (free) record.class = .ideographic;
+        var behind = b.*;
+        if (b.ends_line) if (behind.last) |*last| {
+            last.class = .ideographic;
+        };
+        const decision = decide(&behind, record, bytes, end);
+        if (decision != .prohibited) return decision;
+    }
+    return decide(b, r.record, bytes, end);
 }
 
 /// The rules at the position before the code point `record`, which starts
@@ -471,8 +490,9 @@ fn attachedEnd(bytes: []const u8, end: usize, r: Item) usize {
     return at;
 }
 
-/// The line break opportunities of a string as `options` have them, in order: each segment ends
-/// where a line may break.
+/// The line break opportunities of a string as `options` have them, in order:
+/// each segment ends where a line may break. `Iterator(.{})`, which `iterate`
+/// gives, is UAX #14's default rules.
 pub fn Iterator(comptime options: Options) type {
     return struct {
         const Self = @This();
@@ -559,7 +579,7 @@ fn expectBreaks(comptime options: Options, want: []const u8, text: []const u8) !
     try std.testing.expectEqualStrings(want, w.buffered());
 }
 
-// What CSS Text 3 lists in 5.3, character by character.
+// What CSS Text 3 lists in §5.2, character by character.
 test "strictness" {
     const normal: Options = .{ .strictness = .normal };
     const loose: Options = .{ .strictness = .loose };
@@ -568,7 +588,9 @@ test "strictness" {
     // Small kana and the prolonged sound mark.
     const ramen = "\u{30e9}\u{30fc}\u{30e1}\u{30f3}";
     try expectBreaks(.{}, "\u{30e9}\u{30fc}|\u{30e1}|\u{30f3}", ramen);
-    try expectBreaks(normal, "\u{30e9}|\u{30fc}|\u{30e1}|\u{30f3}", ramen);
+    try expectBreaks(normal, "\u{30e9}\u{30fc}|\u{30e1}|\u{30f3}", ramen);
+    try expectBreaks(normal_cj, "\u{30e9}\u{30fc}|\u{30e1}|\u{30f3}", ramen);
+    try expectBreaks(loose, "\u{30e9}|\u{30fc}|\u{30e1}|\u{30f3}", ramen);
     // The wave dash.
     try expectBreaks(normal, "\u{4e8c}\u{301c}|\u{4e09}", "\u{4e8c}\u{301c}\u{4e09}");
     try expectBreaks(normal_cj, "\u{4e8c}|\u{301c}|\u{4e09}", "\u{4e8c}\u{301c}\u{4e09}");
@@ -587,6 +609,11 @@ test "strictness" {
     try expectBreaks(loose_cj, "\u{6614}|\u{30fb}|\u{6614}", "\u{6614}\u{30fb}\u{6614}");
     try expectBreaks(loose, "\u{ffe5}\u{ff15}\u{ff05}", "\u{ffe5}\u{ff15}\u{ff05}");
     try expectBreaks(loose_cj, "\u{ffe5}|\u{ff15}|\u{ff05}", "\u{ffe5}\u{ff15}\u{ff05}");
+    // What the default rules break between, a looser line does too.
+    for ([_][]const u8{ "$\u{ff05}", "\u{20ac}%" }, [_][]const u8{ "$|\u{ff05}", "\u{20ac}|%" }) |text, want| {
+        try expectBreaks(.{}, want, text);
+        try expectBreaks(loose_cj, want, text);
+    }
     // Narrow ones hold, and so does what an opening bracket holds.
     try expectBreaks(loose_cj, "$5%", "$5%");
     try expectBreaks(loose_cj, "\u{ff08}\u{ff01}\u{ff09}", "\u{ff08}\u{ff01}\u{ff09}");

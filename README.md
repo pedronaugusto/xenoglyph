@@ -483,11 +483,13 @@ a width is the caller's: `width.string` measures each.
 
 `line.Iterator(options)` takes the two choices CSS Text 3 gives, at compile time;
 the defaults are the rules above. `strictness` is `line-break`: `.strict`,
-`.normal`, which lets a line begin with a small kana or a prolonged sound mark,
-or `.loose`, which adds iteration marks, hyphens after an ideograph and breaks
+`.normal`, or `.loose`, which lets a line begin with a small kana, a prolonged
+sound mark, an iteration mark, or a hyphen after an ideograph, and breaks
 between leaders. With `chinese_or_japanese`, which the text's language says,
-`.normal` adds the wave dash and the kana double hyphen, and `.loose` centered
-punctuation, wide suffixes and wide prefixes. `words` is `word-break`:
+`.normal` lets a line begin with the wave dash and the kana double hyphen, and
+`.loose` with centered punctuation and wide suffixes, and end with a wide
+prefix. Small kana are `.loose`'s alone as in CSS Text 3 since August 2026;
+UAX #14 and older CSS give them to `normal`. `words` is `word-break`:
 `.break_all` reads letters and digits as ideographs and breaks between any two of
 different clusters, `.keep_all` breaks between no two letters, digits or
 ideographs. A program that keeps the defaults links none of the properties the
