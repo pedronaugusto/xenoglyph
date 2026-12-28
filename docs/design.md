@@ -154,7 +154,9 @@ holds for the next. The languages' rules themselves are data, and are not here.
 - The settings a rule text gives (`[caseFirst upper]`, `[backwards 2]`) are options, which `Tailoring.options` hands
   back.
 - Refused by name rather than read as something else: prefixes and quaternary relations (Japanese alone uses them),
-  `[import]`, `[suppressContractions]`, and reset positions other than `[last regular]` and the one with no weight.
+  `[import]`, and reset positions other than `[last regular]` and the one with no weight.
+- `[suppressContractions]` is a short list of ranges the root's contractions are asked against, and takes back none of the
+  rules' own: every language that has it says it first. The root's "l·" goes by its dot, which is how CLDR has it.
 
 ### Finding, and taking accents off
 

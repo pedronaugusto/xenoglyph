@@ -21,6 +21,9 @@
 //!   `[caseFirst upper]`, `[caseLevel on]` and `[numericOrdering on]`, which
 //!   `Tailoring.options` gives; `[normalization on]`, which is always so, and
 //!   `[optimize [a-z]]`, a hint that changes no order.
+//! - `[suppressContractions [Ии]]`: what the root has begin with one of these
+//!   characters, or ranges of them, weighs as its characters do apart. White
+//!   space between them is nothing, and `\` stands before one as in a sequence.
 //! - `#` and what follows it on a line is a comment. White space ends a
 //!   sequence. `'` around characters, or `\` before one, takes them as they
 //!   are; ASCII but for letters and digits is written so. `\u` and four
@@ -29,10 +32,11 @@
 //!   In `'` a backslash is written `\\`.
 //!
 //! What CLDR's syntax has besides is `error.Unsupported`: a sequence after a
-//! prefix (`p|y`), `<<<<`, `[import]`, `[suppressContractions]`,
-//! `[maxVariable]`, `[hiraganaQ]`, the other positions, `\n` and its like, the
-//! groups that are no script, and the scripts whose weights are implicit
-//! (Tangut and its like). Nothing here allocates.
+//! prefix (`p|y`), `<<<<`, `[import]`, `[maxVariable]`, `[hiraganaQ]`, the
+//! other positions, `\n` and its like, a set in `[suppressContractions]` that
+//! is more than characters and ranges, or that names the first of a sequence
+//! the rules placed before it, the groups that are no script, and the scripts
+//! whose weights are implicit (Tangut and its like). Nothing here allocates.
 const std = @import("std");
 const aegis = @import("aegis");
 const collation = @import("collation.zig");
@@ -61,7 +65,8 @@ pub const ParseError = error{
     InvalidReset,
     /// A sequence of more than `Tailoring.max_sequence` code points in NFD,
     /// or of more than `collation.max_elements` elements, or more than
-    /// `Tailoring.max_scripts` scripts to reorder.
+    /// `Tailoring.max_scripts` scripts to reorder, or more than
+    /// `Tailoring.max_suppressed` characters and ranges to suppress.
     TooLong,
     /// The buffers are too small.
     OutOfRoom,
@@ -191,6 +196,8 @@ const Builder = struct {
     /// What `[reorder]` asks for. The result has it only when all rules are
     /// read, since they place sequences in the root's order.
     moves: @FieldType(Tailoring, "moves") = .init,
+    /// What `[suppressContractions]` names so far.
+    suppressed: @FieldType(Tailoring, "suppressed") = .init,
     /// Whether there has been a reset, which relations follow.
     placed: bool = false,
     /// The elements of the sequence placed last, or of the reset.
@@ -621,6 +628,10 @@ const Builder = struct {
         const asked = &b.result.asked;
         var words = std.mem.tokenizeAny(u8, try b.bracket(), " \t\r\n");
         const name = words.next() orelse return error.InvalidRule;
+        if (std.mem.eql(u8, name, "suppressContractions")) {
+            b.at = start + 1 + words.index;
+            return b.suppress();
+        }
         if (std.mem.eql(u8, name, "optimize")) {
             // Which characters are common, a hint that changes no order. They
             // stand in brackets of their own, which the first bracket ends.
@@ -649,6 +660,60 @@ const Builder = struct {
             if (!std.mem.eql(u8, value, "2")) return error.InvalidRule;
             asked.backwards = true;
         } else return error.Unsupported;
+    }
+
+    /// `[suppressContractions]`, from after its name: a set of characters in
+    /// brackets of its own, then the bracket that ends the rule.
+    fn suppress(b: *Builder) ParseError!void {
+        b.passSpace();
+        if (b.peek() != '[') return error.InvalidRule;
+        b.at += 1;
+        const already = b.result.suppressed.len();
+        var last: ?u21 = null;
+        while (true) {
+            b.passSpace();
+            const lead = b.peek() orelse return error.InvalidRule;
+            if (lead == ']') break;
+            const ranged = lead == '-';
+            if (ranged) {
+                b.at += 1;
+                b.passSpace();
+            }
+            const c = b.peek() orelse return error.InvalidRule;
+            if (c == '-') return error.InvalidRule;
+            // A set in the set, a property, a string.
+            if (c != '\\' and syntax(c)) return error.Unsupported;
+            const cp = if (c == '\\') try b.escape(false) else try b.take();
+            if (ranged) {
+                const from = last orelse return error.InvalidRule;
+                if (cp <= from) return error.InvalidRule;
+                const ranges = b.suppressed.items();
+                ranges[ranges.len - 1][1] = cp;
+                last = null;
+                continue;
+            }
+            b.suppressed.append(.{ cp, cp }) catch return error.TooLong;
+            last = cp;
+        }
+        b.at += 1;
+        b.passSpace();
+        if (b.peek() != ']' or b.suppressed.len() == already) return error.InvalidRule;
+        b.at += 1;
+        if (b.reading == .sequences) return;
+        b.result.suppressed = b.suppressed;
+        // A sequence placed already keeps its place in what is read.
+        for (b.result.entries) |entry| if (entry.key_len > 1 and entry.elements != Entry.unplaced) {
+            if (b.result.suppresses(b.result.code_points[entry.key])) return error.Unsupported;
+        };
+    }
+
+    /// Goes past white space, which a `#` among characters does not end.
+    fn passSpace(b: *Builder) void {
+        while (b.at < b.rules.len) {
+            const d = utf8.decode(b.rules[b.at..]);
+            if (!blank(d.code_point)) return;
+            b.at += d.len;
+        }
     }
 
     /// `[reorder]`: lays the blocks of primary weights from the first script's

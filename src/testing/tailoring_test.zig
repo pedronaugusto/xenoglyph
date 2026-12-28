@@ -218,6 +218,35 @@ test "the settings a rule text gives" {
     try expectAscending("[backwards 2]", &.{ "cote", "c\u{f4}te", "cot\u{e9}", "c\u{f4}t\u{e9}" });
 }
 
+test "the root's sequences that begin with a character suppressed weigh as their characters do apart" {
+    const primary: collation.Options = .{ .strength = .primary };
+    // The root has a letter of its own in \u{439}, \u{438} and a breve.
+    try std.testing.expectEqual(Order.gt, collation.compare("\u{439}", "\u{438}", primary));
+    var serbian_room: tailoring.Room(4) = .{};
+    const serbian = try tailoring.parse("[reorder Cyrl]\n[suppressContractions [\u{418}\u{438}]]&\u{434}<\u{452}", serbian_room.buffers(), null);
+    var o = serbian.options();
+    try std.testing.expectEqual(Order.gt, collation.compare("\u{439}", "\u{438}", o));
+    try std.testing.expectEqual(Order.lt, collation.compare("\u{439}", "\u{43a}", o));
+    o.strength = .primary;
+    try std.testing.expectEqual(Order.eq, collation.compare("\u{439}", "\u{438}", o));
+    // Another letter's stay: \u{453} is \u{433} and an acute.
+    try std.testing.expectEqual(collation.compare("\u{453}", "\u{433}", primary), collation.compare("\u{453}", "\u{433}", o));
+    // Under the root a Thai vowel written before its consonant sorts after it.
+    const written = "\u{e40}\u{e01}";
+    try std.testing.expectEqual(Order.lt, collation.compare(written, "\u{e02}", primary));
+    var thai_room: tailoring.Room(1) = .{};
+    const search = try tailoring.parse("[suppressContractions [\u{e40}-\u{e44} \u{ec0}-\u{ec4} \u{aab5}\\u19B5-\\u19B7]]", thai_room.buffers(), null);
+    o = search.options();
+    o.strength = .primary;
+    try std.testing.expectEqual(Order.gt, collation.compare(written, "\u{e02}", o));
+    // The root's "l\u{b7}" is a middle dot after an l: the dot is what is named.
+    try std.testing.expectEqual(Order.eq, collation.compare("l\u{b7}", "l", primary));
+    const dot = try tailoring.parse("[suppressContractions [\u{b7}\u{387}]]", thai_room.buffers(), null);
+    o = dot.options();
+    o.strength = .primary;
+    try std.testing.expectEqual(Order.gt, collation.compare("l\u{b7}", "l", o));
+}
+
 fn expectRefused(want: tailoring.ParseError, at: usize, rules: []const u8) !void {
     errdefer std.debug.print("rules: {s}\n", .{rules});
     var room: tailoring.Room(8) = .{};
@@ -262,7 +291,17 @@ test "what is refused, and where" {
     try expectRefused(error.Unsupported, 2, "&a<<<<b");
     try expectRefused(error.Unsupported, 4, "&a<b|c");
     try expectRefused(error.Unsupported, 0, "[import de-u-co-phonebk]");
-    try expectRefused(error.Unsupported, 0, "[suppressContractions [ab]]");
+    try expectRefused(error.InvalidRule, 0, "[suppressContractions ab]");
+    try expectRefused(error.InvalidRule, 0, "[suppressContractions []]");
+    try expectRefused(error.InvalidRule, 0, "[suppressContractions [a]");
+    try expectRefused(error.InvalidRule, 0, "[suppressContractions [b-a]]");
+    try expectRefused(error.InvalidRule, 0, "[suppressContractions [-a]]");
+    try expectRefused(error.InvalidRule, 0, "[suppressContractions [a-c-e]]");
+    try expectRefused(error.Unsupported, 0, "[suppressContractions [[a]]]");
+    try expectRefused(error.Unsupported, 0, "[suppressContractions [^a]]");
+    // It takes back what the root has, not what a rule placed.
+    try expectRefused(error.Unsupported, 5, "&a<ch[suppressContractions [c]]");
+    try expectRefused(error.TooLong, 0, "[suppressContractions [abcdefghijklmnop q]]");
     try expectRefused(error.Unsupported, 0, "[reorder digit]");
     try expectRefused(error.Unsupported, 0, "[reorder Tang]");
     try expectRefused(error.Unsupported, 1, "&[first variable]<b");
@@ -307,12 +346,13 @@ test "finding by a language's letters" {
 
 /// What the property below sorts: letters its rules place, alone and in
 /// sequences, others, marks, digits, and what the root contracts.
-const pieces = [_][]const u8{ "a", "c", "C", "s", "z", "d", "h", "H", "q", "\u{301}", "\u{308}", "\u{323}", "-", " ", "1", "02", "\u{431}", "\u{3b1}", "\u{4e00}", "\u{e40}", "\u{e01}", "\u{ad}", "\u{ffff}", "\xff" };
+const pieces = [_][]const u8{ "a", "c", "C", "s", "z", "d", "h", "H", "q", "\u{301}", "\u{308}", "\u{323}", "-", " ", "1", "02", "\u{431}", "\u{438}", "\u{306}", "\u{3b1}", "\u{4e00}", "\u{e40}", "\u{e01}", "\u{ad}", "\u{ffff}", "\xff" };
 
 const languages = [_][]const u8{
     "&c<cs<<<Cs<<<CS&d<dz<dzs&s<sz<<<Sz&a<<\u{e4}&o<\u{f6}",
     "[reorder Cyrl][backwards 2]&H<ch<<<cH<<<Ch<<<CH&[before 1]a<q",
     "[caseFirst upper]&a<<<h/c&'-'<s\u{301}&\u{4e00}<<z",
+    "[suppressContractions [\u{438}\u{e40}-\u{e44}]]&c<ch",
 };
 
 fn keysAgree(_: void, case: *shakedown.Case) anyerror!void {
@@ -342,7 +382,7 @@ test "under a tailoring sort keys order texts as compare does, shared beginnings
 }
 
 /// Pieces of rules, so that many texts of them are rules.
-const syntax = [_][]const u8{ "&", "<", "<<", "<<<", "=", "*", "-", "/", "|", "'", "\\", "\\u0335", "\\u", "#", "\n", " ", "[", "]", "[before 1]", "[before 2]", "[last regular]", "[reorder Grek]", "[reorder Zzzz Latn]", "[backwards 2]", "a", "b", "ch", "\u{e4}", "\u{301}", "\u{4e00}", "0", "\u{fdfa}", "\xf0\x9f" };
+const syntax = [_][]const u8{ "&", "<", "<<", "<<<", "=", "*", "-", "/", "|", "'", "\\", "\\u0335", "\\u", "#", "\n", " ", "[", "]", "[before 1]", "[before 2]", "[last regular]", "[reorder Grek]", "[reorder Zzzz Latn]", "[backwards 2]", "[suppressContractions [", "]]", "a", "b", "ch", "\u{e4}", "\u{301}", "\u{4e00}", "0", "\u{fdfa}", "\xf0\x9f" };
 
 fn anyRules(_: void, case: *shakedown.Case) anyerror!void {
     var rules: std.ArrayList(u8) = .empty;

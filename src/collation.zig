@@ -131,6 +131,8 @@ pub const Tailoring = struct {
     ascii: std.bit_set.Static(128) = .empty,
     /// Private: where `[reorder]` puts blocks of primary weights.
     moves: aegis.bounded.Array(Move, max_moves) = .init,
+    /// Private: the characters `[suppressContractions]` names, first to last.
+    suppressed: aegis.bounded.Array([2]u21, max_suppressed) = .init,
     /// Private: the settings the rules ask for.
     asked: Options = .{},
 
@@ -138,6 +140,8 @@ pub const Tailoring = struct {
     pub const max_sequence = 16;
     /// The most scripts `[reorder]` names.
     pub const max_scripts = 16;
+    /// The most characters and ranges the rules' `[suppressContractions]` name.
+    pub const max_suppressed = 16;
     /// The scripts named, and the blocks between them.
     const max_moves = (2 * max_scripts) + 1;
 
@@ -202,6 +206,12 @@ pub const Tailoring = struct {
         var range = t.entries;
         for (sequence, 0..) |cp, at| range = t.narrowed(range, at, cp);
         return if (range.len > 0 and range[0].key_len == sequence.len and range[0].placed()) range[0] else null;
+    }
+
+    /// Whether `[suppressContractions]` names `cp`.
+    pub fn suppresses(t: *const Tailoring, cp: u21) bool {
+        for (t.suppressed.constItems()) |range| if (cp >= range[0] and cp <= range[1]) return true;
+        return false;
     }
 
     /// `e` with its primary weight where `[reorder]` puts it.
@@ -349,7 +359,7 @@ pub const Elements = struct {
             var take: usize = 2;
             while (take >= len) : (take -= 1) {
                 if (!e.fill(take)) continue;
-                if (suffix(starter, e.ahead[0..take])) |v| {
+                if (e.rootSequence(starter, e.ahead[0..take])) |v| {
                     found = .{ .root = v };
                     len = 1 + take;
                     break;
@@ -398,7 +408,18 @@ pub const Elements = struct {
     fn sequence(e: *const Elements, code_points: []const u21) ?Found {
         if (e.tailoring) |t| if (t.find(code_points)) |entry| return .{ .tailored = entry };
         if (code_points.len > root_sequence) return null;
-        return .{ .root = suffix(code_points[0], code_points[1..]) orelse return null };
+        return .{ .root = e.rootSequence(code_points[0], code_points[1..]) orelse return null };
+    }
+
+    /// What the root table has `starter` and `rest` weigh together, but for
+    /// those the tailoring suppresses.
+    fn rootSequence(e: *const Elements, starter: u21, rest: []const u21) ?u32 {
+        if (e.tailoring) |t| {
+            if (t.suppresses(starter)) return null;
+            // CLDR has the root's "l·" as a middle dot after the prefix "l".
+            if (rest.len == 1 and rest[0] == middle_dot and t.suppresses(middle_dot)) return null;
+        }
+        return suffix(starter, rest);
     }
 
     fn putTailored(e: *Elements, entry: Tailoring.Entry) void {
@@ -513,6 +534,9 @@ pub const Elements = struct {
         return digitValue(cp) orelse aegis.assert.never("what countDigits counted is a digit");
     }
 };
+
+/// U+0387 decomposes to it.
+const middle_dot = 0xb7;
 
 /// The most code points a contraction of the root table has.
 const root_sequence = 3;

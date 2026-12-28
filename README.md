@@ -633,11 +633,11 @@ A tailoring is a language's order as changes to the root's.
 `tailoring.parse(rules, buffers, failed)` reads it from rules in CLDR's syntax
 (UTS #35, part 5): resets, `[before n]`, the relations `<`, `<<`, `<<<` and `=`,
 starred lists with ranges, expansions, `\u0335` for a code point, `[last
-regular]`, `[reorder]` of scripts, and the settings that are options here, which
+regular]`, `[reorder]` of scripts, `[suppressContractions]`, and the settings that are options here, which
 `Tailoring.options` gives with the tailoring. The result lives in the caller's
 buffers; `tailoring.Room(n)` is a set of them for `n` sequences. A rule that is
 not read is refused as `error.Unsupported`: sequences after a prefix and `<<<<`,
-`[import]`, `[suppressContractions]`, `[maxVariable]` and the other positions,
+`[import]`, `[maxVariable]` and the other positions,
 the groups of `[reorder]` that are no script, and scripts whose weights are
 implicit, Han aside. Of the standard orders CLDR 49 has, that leaves out those
 of Arabic, Bosnian, Chinese, Church Slavonic, Galician, Japanese, Macedonian,
