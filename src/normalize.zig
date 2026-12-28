@@ -3,7 +3,8 @@
 //!
 //! Nothing here allocates. `Iterator` yields the code points of a text's
 //! normal form; `write` writes it as UTF-8 to any writer; `isNormalized`
-//! and `quickCheck` answer without writing. A run of a starter and the
+//! and `quickCheck` answer without writing. `stripAccents` writes a text
+//! without its accents, by the same steps. A run of a starter and the
 //! non-starters after it is put in canonical order in a buffer of 32 code
 //! points; a longer run, which only text that is not stream-safe has, is
 //! put in order by reading it again once for each combining class in it,
@@ -131,8 +132,20 @@ pub const Expansion = struct {
     }
 };
 
-/// The full decomposition of a text, one code point at a time.
-fn Decomposer(comptime decomposition: Decomposition) type {
+/// Whether `cp` is an accent `stripAccents` leaves out: a mark of the blocks
+/// Combining Diacritical Marks, its Extended and its Supplement, which are no
+/// one script's own, that stands above, below or beside its letter
+/// (Canonical_Combining_Class 200 and up; an overlay has 1).
+fn accent(cp: u21) bool {
+    return switch (cp) {
+        0x300...0x36f, 0x1ab0...0x1aff, 0x1dc0...0x1dff => combiningClass(cp) >= 200,
+        else => false,
+    };
+}
+
+/// The full decomposition of a text, one code point at a time, without its
+/// accents where `unaccented`.
+fn Decomposer(comptime decomposition: Decomposition, comptime unaccented: bool) type {
     return struct {
         const Self = @This();
 
@@ -162,14 +175,16 @@ fn Decomposer(comptime decomposition: Decomposition) type {
         }
 
         pub fn next(d: *Self) ?u21 {
-            // An NFKC_Casefold mapping may be empty.
-            while (d.index == d.expansion.len) {
-                if (d.next_byte >= d.bytes.len) return null;
-                d.load(d.next_byte);
+            while (true) {
+                // An NFKC_Casefold mapping may be empty.
+                while (d.index == d.expansion.len) {
+                    if (d.next_byte >= d.bytes.len) return null;
+                    d.load(d.next_byte);
+                }
+                const cp = d.expansion.at(d.index);
+                d.index += 1;
+                if (!unaccented or !accent(cp)) return cp;
             }
-            const cp = d.expansion.at(d.index);
-            d.index += 1;
-            return cp;
         }
 
         fn load(d: *Self, at: usize) void {
@@ -204,8 +219,11 @@ fn Decomposer(comptime decomposition: Decomposition) type {
 
 /// The code points of a text's normal form, in order.
 pub fn Iterator(comptime form: Form) type {
-    return canonical.Canonical(Decomposer(form.decomposition()), form.composes());
+    return canonical.Canonical(Decomposer(form.decomposition(), false), form.composes());
 }
+
+/// The code points `stripAccents` writes, in order.
+pub const Unaccented = canonical.Canonical(Decomposer(.canonical, true), true);
 
 /// The normal form of `text`, written as UTF-8.
 ///
@@ -214,6 +232,24 @@ pub fn Iterator(comptime form: Form) type {
 /// before it. So the text is taken a region at a time, from one such
 /// boundary to the next, and a region the quick check passes is copied.
 pub fn write(w: *std.Io.Writer, comptime form: Form, text: []const u8) std.Io.Writer.Error!void {
+    return writeRegions(w, form, false, text);
+}
+
+/// `text` without its accents, in NFC: "Crème brûlée" as "Creme brulee". What
+/// goes are the marks of the Combining Diacritical Marks blocks above, below
+/// and beside a letter, whether written apart or in one character with it.
+///
+/// What is no such mark stays: letters of their own (ø, ł, đ, ß, æ), an
+/// overlay (`≠`), kana voicing, and the marks of a script's own spelling
+/// (Hebrew and Arabic points, hamza, Indic signs, Thai vowels). A letter that
+/// Unicode makes of another and a mark becomes the other, also where a
+/// language counts it apart: й is и, ñ is n. To find a text without its
+/// accents, `collation.find` needs no second text and knows more.
+pub fn stripAccents(w: *std.Io.Writer, text: []const u8) std.Io.Writer.Error!void {
+    return writeRegions(w, .nfc, true, text);
+}
+
+fn writeRegions(w: *std.Io.Writer, comptime form: Form, comptime unaccented: bool, text: []const u8) std.Io.Writer.Error!void {
     var at: usize = 0;
     while (at < text.len) {
         // ASCII followed by ASCII is final: copy the run but its last byte,
@@ -229,10 +265,10 @@ pub fn write(w: *std.Io.Writer, comptime form: Form, text: []const u8) std.Io.Wr
         end = at + 1;
         while (end < text.len and text[end] >= 0x80) end += 1;
         const region = text[at..end];
-        if (quickCheck(form, region) == .yes) {
+        if (!unaccented and quickCheck(form, region) == .yes) {
             try w.writeAll(region);
         } else {
-            var it: Iterator(form) = .init(region);
+            var it: if (unaccented) Unaccented else Iterator(form) = .init(region);
             try utf8.encode(w, &it);
         }
         at = end;
@@ -357,6 +393,34 @@ test "the forms" {
     try std.testing.expect(equal(.nfc, "\u{212b}", "A\u{30a}"));
     try std.testing.expect(isNormalized(.nfc, "caf\u{e9}"));
     try std.testing.expect(!isNormalized(.nfc, "cafe\u{301}"));
+}
+
+fn expectStripped(want: []const u8, text: []const u8) !void {
+    var buffer: [256]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buffer);
+    try stripAccents(&w, text);
+    try std.testing.expectEqualStrings(want, w.buffered());
+}
+
+test "accents taken off, and what is none kept" {
+    try expectStripped("Creme brulee, creme", "Cr\u{e8}me br\u{fb}l\u{e9}e, cre\u{300}me");
+    try expectStripped("", "");
+    try expectStripped("plain", "plain");
+    // Two on a letter, an ogonek and a horn; a mark with no letter.
+    try expectStripped("e a o x", "\u{1ec7} \u{105} \u{1a1} \u{301}x");
+    // Greek and Cyrillic, the iota below too.
+    try expectStripped("\u{3b1}\u{3b1} \u{438}\u{435}", "\u{3ac}\u{1fb7} \u{439}\u{451}");
+    // Letters of their own, an overlay, a voiced kana, a Hangul syllable, and
+    // the points and hamza of Hebrew and Arabic.
+    const kept = "\u{f8}\u{142}\u{111}\u{df}\u{e6} \u{2260} \u{304c} \u{ac01} \u{5d1}\u{5b0} \u{623}\u{64e}";
+    try expectStripped(kept, kept);
+    // The rest comes out in NFC, also where an accent stood between.
+    try expectStripped("\u{2260}", "=\u{301}\u{338}");
+    // Ill-formed bytes as everywhere.
+    try expectStripped("\u{fffd}a", "\xff\u{e1}");
+    var empty: [0]u8 = .{};
+    var none: std.Io.Writer = .fixed(&empty);
+    try std.testing.expectError(error.WriteFailed, stripAccents(&none, "\u{e9}"));
 }
 
 test "a run longer than the buffer is ordered and composed exactly" {

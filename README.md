@@ -221,6 +221,9 @@ w = .fixed(&out);
 try xenoglyph.normalize.write(&w, .nfkc_casefold, "\u{fb01}LE\u{2460}");
 std.debug.assert(std.mem.eql(u8, w.buffered(), "file1"));
 w = .fixed(&out);
+try xenoglyph.normalize.stripAccents(&w, "Cr\u{e8}me br\u{fb}l\u{e9}e");
+std.debug.assert(std.mem.eql(u8, w.buffered(), "Creme brulee"));
+w = .fixed(&out);
 try xenoglyph.case.write(&w, .lower, "D\u{130}YARBAKIR", .{ .language = .turkic });
 std.debug.assert(std.mem.eql(u8, w.buffered(), "diyarbak\u{131}r"));
 ```
@@ -693,6 +696,14 @@ to the text's code points as they are (`ᾀ` stays; U+03B1 U+0313 U+0345 becomes
 character that maps to itself while its decomposition holds one that changes
 (U+0130, `ᾀ`).
 
+`stripAccents` runs the same steps with some marks left out of the
+decomposition, so what it writes is NFC: those of the three Combining
+Diacritical Marks blocks that stand above, below or beside a letter (combining
+classes 200 and up). An overlay makes another symbol (`≠`), and the marks of a
+script's own spelling are not accents (kana voicing, Hebrew and Arabic points,
+hamza, Indic signs): these stay, and so do letters with no decomposition (ø, ł,
+ß). It is Unicode's decomposition and not a language's: й becomes и.
+
 ### Case
 
 Lowercase, uppercase, titlecase and case folding follow chapter 3.13 of the
@@ -846,6 +857,7 @@ that writes takes its `*std.Io.Writer` first.
 | `lines(text)`, `Iterator.nextBreak()` | Line break opportunities, each with whether the break is mandatory |
 | `line.Iterator(options)`, `line.Options` | The same by CSS's `line-break` and `word-break` |
 | `normalize.write(writer, form, text)`, `normalize.Iterator(form)` | NFD, NFC, NFKD, NFKC, NFKC_Casefold or NFKC_Simple_Casefold of a text |
+| `normalize.stripAccents(writer, text)`, `normalize.Unaccented` | A text without its accents, in NFC |
 | `normalize.isNormalized`, `normalize.quickCheck`, `normalize.equal` | Whether a text is in a form; UAX #15's quick check; whether two texts have the same normal form |
 | `normalize.combiningClass`, `normalize.decompose`, `normalize.compose` | Canonical_Combining_Class, a code point's full decomposition, a primary composite |
 | `case.write(writer, mapping, text, options)`, `case.Iterator(mapping)` | Lowercase, uppercase, titlecase or full case folding of a text |

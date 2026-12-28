@@ -141,6 +141,9 @@ fn transform() !void {
     try xenoglyph.normalize.write(&w, .nfkc_casefold, "\u{fb01}LE\u{2460}");
     std.debug.assert(std.mem.eql(u8, w.buffered(), "file1"));
     w = .fixed(&out);
+    try xenoglyph.normalize.stripAccents(&w, "Cr\u{e8}me br\u{fb}l\u{e9}e");
+    std.debug.assert(std.mem.eql(u8, w.buffered(), "Creme brulee"));
+    w = .fixed(&out);
     try xenoglyph.case.write(&w, .lower, "D\u{130}YARBAKIR", .{ .language = .turkic });
     std.debug.assert(std.mem.eql(u8, w.buffered(), "diyarbak\u{131}r"));
     // --- README:transform ---

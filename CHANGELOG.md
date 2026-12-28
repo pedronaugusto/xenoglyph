@@ -18,6 +18,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `normalize.stripAccents(w, text)` writes a text without its accents, in NFC, and `normalize.Unaccented` gives its code
+  points. Letters of their own (ø, ß), overlays and the marks of a script's own spelling stay.
 - `line.Options`, for `line.Iterator`: CSS's `line-break` as `strictness` (`.strict`, `.normal`, `.loose`, with
   `chinese_or_japanese`) and its `word-break` as `words` (`.normal`, `.break_all`, `.keep_all`). The defaults are UAX
   #14's rules, as before.

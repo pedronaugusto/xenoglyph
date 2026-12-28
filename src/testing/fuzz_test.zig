@@ -543,6 +543,34 @@ fn normalForms(_: void, case: *shakedown.Case) anyerror!void {
     }
 }
 
+fn unaccented(_: void, case: *shakedown.Case) anyerror!void {
+    const bytes = if (gen.boolean(case.source)) try markText(case, 1200) else try text(case);
+    case.note("text: {any}", .{bytes});
+    // Decomposed, the accents left out, and composed again.
+    var kept: std.ArrayList(u8) = .empty;
+    for (try oracle.normalized(case.gpa, .nfd, try .init(case.gpa, bytes))) |cp| {
+        const block = (cp >= 0x300 and cp <= 0x36f) or (cp >= 0x1ab0 and cp <= 0x1aff) or (cp >= 0x1dc0 and cp <= 0x1dff);
+        if (block and xenoglyph.normalize.combiningClass(cp) >= 200) continue;
+        var buffer: [4]u8 = undefined;
+        const len = std.unicode.utf8Encode(cp, &buffer) catch unreachable; // unreachable: a normal form holds scalar values
+        try kept.appendSlice(case.gpa, buffer[0..len]);
+    }
+    const want = try oracle.normalized(case.gpa, .nfc, try .init(case.gpa, kept.items));
+    var out: std.Io.Writer.Allocating = .init(case.gpa);
+    try xenoglyph.normalize.stripAccents(&out.writer, bytes);
+    var written: utf8.Iterator = .init(out.written());
+    for (want) |w| try std.testing.expectEqual(@as(?u21, w), written.next());
+    try std.testing.expectEqual(null, written.next());
+    // Nothing is left to take off.
+    var again: std.Io.Writer.Allocating = .init(case.gpa);
+    try xenoglyph.normalize.stripAccents(&again.writer, out.written());
+    try std.testing.expectEqualStrings(out.written(), again.written());
+}
+
+test "accents taken off any text are its decomposition without them, composed" {
+    try shakedown.check(std.testing.allocator, {}, unaccented, .{ .cases = 1500 });
+}
+
 test "normal forms of any text, long runs of marks included, are the algorithm done plainly" {
     try shakedown.check(std.testing.allocator, {}, normalForms, .{ .cases = 1500 });
 }

@@ -155,8 +155,9 @@ also arrange.
 
 Taking accents off (`normalize.stripAccents`) gives text back, which weights cannot. It is NFC with some marks left out
 of the decomposition, so it runs through the canonical ordering and composition, and links no collation table. An accent
-is a mark that Unicode places by where it stands on any letter (combining classes 200 and up). The marks of the fixed
-classes are vowels, voicing and viramas, part of the spelling, and an overlay makes another symbol (`≠`): these stay.
+is a mark of the three Combining Diacritical Marks blocks, which are no one script's, that Unicode places by where it
+stands on its letter (combining classes 200 and up). Class alone would take Arabic's hamza and Syriac's vowels, which
+are spelling, and an overlay makes another symbol (`≠`): these stay.
 
 ## Security (UTS #39)
 
