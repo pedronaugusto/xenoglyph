@@ -137,18 +137,24 @@ holds for the next. The languages' rules themselves are data, and are not here.
 
 - Every weight is 32 bits, the root table's in the high half. A tailored character has the weight of the root
   character it follows and, in the low half, its place after it, which is free in the root. So a tailoring moves no
-  root weight, and what it leaves alone sorts as before. A sort key made with a tailoring writes both halves; one made
-  without is as it was.
+  root weight, and what it leaves alone sorts as before. A sort key made without a tailoring has the high halves; with
+  one it has both of a primary weight, since the root's reach the greatest of 16 bits, and at the other levels a place
+  only where there is one, behind a mark above every root weight: seven bytes for most letters, where the root's key has
+  five.
 - While rules are read a low half names a node of a list, so that a later rule can put a character between two others;
   the places are counted when all are read.
+- Rules are read twice: once for the sequences, which are then sorted, and once for the weights. A reset must find what
+  every rule before it placed, and rules come from outside, so sorting at each reset would let a text of many resets
+  take the square of its length.
 - Text is always in NFD, so `ä` in a rule is a contraction of two code points, found as any other: contiguous, then
   across marks that do not block. There is no closure under canonical equivalence to make.
 - `[reorder]` moves a script's block of primary weights. The blocks are found from the root table and the Script
   property when a rule asks; there is no table of them.
+- `\uhhhh` is read as CLDR's text has it: the character, which still needs its quotation marks if it is syntax.
 - The settings a rule text gives (`[caseFirst upper]`, `[backwards 2]`) are options, which `Tailoring.options` hands
   back.
 - Refused by name rather than read as something else: prefixes and quaternary relations (Japanese alone uses them),
-  `[import]`, `[suppressContractions]`, and reset positions other than `[last regular]`.
+  `[import]`, `[suppressContractions]`, and reset positions other than `[last regular]` and the one with no weight.
 
 ### Finding, and taking accents off
 

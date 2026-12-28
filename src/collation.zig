@@ -142,7 +142,19 @@ pub const Tailoring = struct {
     const max_moves = (2 * max_scripts) + 1;
 
     /// A sequence and its elements, each a run of the arrays beside it.
-    pub const Entry = struct { key: u32, elements: u32, key_len: u8, elements_len: u8 };
+    pub const Entry = struct {
+        key: u32,
+        elements: u32 = unplaced,
+        key_len: u8,
+        elements_len: u8 = 0,
+
+        /// `elements` of a sequence whose rule `parse` has still to come to.
+        pub const unplaced = std.math.maxInt(u32);
+
+        fn placed(entry: Entry) bool {
+            return entry.elements != unplaced;
+        }
+    };
 
     /// The primary weights whose high half is from `first` up to `end`, moved
     /// to begin at `to`.
@@ -189,7 +201,7 @@ pub const Tailoring = struct {
     fn find(t: *const Tailoring, sequence: []const u21) ?Entry {
         var range = t.entries;
         for (sequence, 0..) |cp, at| range = t.narrowed(range, at, cp);
-        return if (range.len > 0 and range[0].key_len == sequence.len) range[0] else null;
+        return if (range.len > 0 and range[0].key_len == sequence.len and range[0].placed()) range[0] else null;
     }
 
     /// `e` with its primary weight where `[reorder]` puts it.
@@ -205,12 +217,15 @@ pub const Tailoring = struct {
     }
 };
 
-/// The base weights of implicit primaries (UTS #10 §10.1.3).
+/// The base weights of implicit primaries (UTS #10 §10.1.3), each block's
+/// code points 2^15 to a weight.
 pub const han_core_base = 0xfb40;
 const han_other_base = 0xfb80;
 pub const unassigned_base = 0xfbc0;
 /// The first of the scripts whose weights are implicit but for Han's.
 pub const implicit_base = 0xfb00;
+/// Past the last implicit weight: U+10FFFF's.
+pub const implicit_end = unassigned_base + (0x10ffff >> 15) + 1;
 
 /// The primary of the digit zero; every decimal digit's primary is zero's
 /// plus its value.
@@ -372,7 +387,7 @@ pub const Elements = struct {
         var range = t.narrowed(t.entries, 0, starter);
         var len: usize = 1;
         while (range.len > 0) : (len += 1) {
-            if (range[0].key_len == len) longest = range[0];
+            if (range[0].key_len == len and range[0].placed()) longest = range[0];
             if (len == Tailoring.max_sequence or !e.fill(len)) break;
             range = t.narrowed(range, len, e.ahead[len - 1]);
         }
@@ -692,8 +707,9 @@ fn compareBackwards(a: []const u8, b: []const u8, options: Options) std.math.Ord
 /// level's weights in turn, a separator lower than any weight between
 /// levels; the identical level is the text's NFD in UTF-8.
 ///
-/// Keys compare only with keys made under the same options; one made with a
-/// tailoring takes about twice the bytes.
+/// Keys compare only with keys made under the same options. A character's
+/// share is five bytes for most letters at `.tertiary`, and seven under a
+/// tailoring, with four more for an accent a rule places and three for a case.
 pub fn sortKey(w: *Writer, text: []const u8, options: Options) Writer.Error!void {
     const set = levels(options);
     // A level of weights of two bytes or more ends with two zero bytes, one
@@ -701,12 +717,10 @@ pub fn sortKey(w: *Writer, text: []const u8, options: Options) Writer.Error!void
     var separator: []const u8 = "";
     inline for (comptime std.enums.values(Level)) |level| if (set.contains(level)) {
         try w.writeAll(separator);
-        const wide = switch (level) {
-            .primary, .secondary, .quaternary => true,
-            .case => false,
-            .tertiary => options.tailoring != null,
+        separator = switch (level) {
+            .primary, .secondary, .quaternary => "\x00\x00",
+            .case, .tertiary => "\x00",
         };
-        separator = if (wide) "\x00\x00" else "\x00";
         var weights: Weights(level) = .init(text, options);
         if (level == .secondary and options.backwards) {
             try writeBackwards(w, &weights, weights.count());
@@ -717,15 +731,29 @@ pub fn sortKey(w: *Writer, text: []const u8, options: Options) Writer.Error!void
     try normalize.write(w, .nfd, text);
 }
 
-/// Writes one weight of `level`. A tailoring can give a weight a low half
-/// anywhere, so with one both halves are written, always; without one only a
-/// number has it, whose high half, `number_primary`'s, says so.
+/// Writes one weight of `level`: its high half, and its low half where it may
+/// have one, so that a key says by itself which follows.
+///
+/// Of the primary weights a number's has one, and its high half says so. A
+/// tailoring gives one to any, and then every primary weight has both. At the
+/// secondary and tertiary levels a tailoring's place comes behind a mark
+/// greater than any high half there (the root's are below 0x200 and 0x20, the
+/// case's bits below 0x60), so it sorts after the same weight without one,
+/// whatever follows that.
 fn writeWeight(w: *Writer, comptime level: Level, weight: u32, options: Options) Writer.Error!void {
     if (level == .case) return w.writeByte(@intCast(weight));
-    if (options.tailoring != null) return w.writeInt(u32, weight, .big);
-    if (level == .tertiary) return w.writeByte(@intCast(weight >> 16));
-    try w.writeInt(u16, @intCast(weight >> 16), .big);
-    if (level != .secondary and options.numeric and weight >> 16 == number_primary >> 16) try w.writeInt(u16, @truncate(weight), .big);
+    const high: u16 = @intCast(weight >> 16);
+    const place: u16 = @truncate(weight);
+    if (level == .tertiary) try w.writeByte(@intCast(high)) else try w.writeInt(u16, high, .big);
+    const follows = switch (level) {
+        .primary, .quaternary => options.tailoring != null or (options.numeric and high == number_primary >> 16),
+        .secondary, .tertiary => place != 0,
+        .case => false,
+    };
+    if (!follows) return;
+    if (level == .secondary) try w.writeAll("\xff\xff");
+    if (level == .tertiary) try w.writeByte(0xff);
+    try w.writeInt(u16, place, .big);
 }
 
 /// The weights `writeBackwards` holds at once.

@@ -97,6 +97,70 @@ test "lists, expansions, equality and quoting" {
     try expectSame("&a=\\-", .tertiary, "b-", "ba");
     try expectSame("&a=''", .tertiary, "b'", "ba");
     try expectSame("&a='x''y'", .tertiary, "x'y", "a");
+    try expectSame("&a='\\\\'", .tertiary, "b\\", "ba");
+}
+
+test "a code point by its number" {
+    // Finnish: after d with a short stroke overlay.
+    try expectAscending("&D\\u0335<<\u{111}<<<\u{110}", &.{ "d", "d\u{335}", "\u{111}", "\u{110}", "e" });
+    try expectAscending("&a<\\U0001F600", &.{ "a", "\u{1f600}", "b" });
+    // White space and syntax are quoted, by number too (UTS #35's example).
+    try expectSame("&'\\u0020'='\\u3000'", .tertiary, "a b", "a\u{3000}b");
+}
+
+test "a comment ends with its line, however that ends" {
+    inline for (.{ "\n", "\r", "\r\n", "\u{c}", "\u{85}", "\u{2028}", "\u{2029}" }) |end| {
+        try expectAscending("# &a<z" ++ end ++ "&a<q # &a<z" ++ end, &.{ "a", "q", "b", "z" });
+    }
+}
+
+test "what has no weight" {
+    // It can lend that to another character, and no place.
+    try expectSame("&\u{ad}=x", .tertiary, "axb", "ab");
+    try expectSame("&[last tertiary ignorable]=x", .tertiary, "axb", "ab");
+    try expectRefused(error.InvalidReset, 3, "&\u{ad}<x");
+    try expectRefused(error.InvalidReset, 3, "&\u{ad}<<<x");
+}
+
+test "thousands of resets, to one place and to the one before" {
+    const gpa = std.testing.allocator;
+    const count = 8000;
+    const buffers: tailoring.Buffers = .{
+        .entries = try gpa.alloc(collation.Tailoring.Entry, count),
+        .code_points = try gpa.alloc(u21, count),
+        .elements = try gpa.alloc(collation.Element, count),
+        .nodes = try gpa.alloc(tailoring.Node, count),
+        .families = try gpa.alloc(tailoring.Family, count),
+    };
+    defer inline for (@typeInfo(tailoring.Buffers).@"struct".field_names) |name| gpa.free(@field(buffers, name));
+    var rules: std.Io.Writer.Allocating = .init(gpa);
+    defer rules.deinit();
+    // Each right after a, then each right before b; so the first half is
+    // read from the last to the first, and the second as it is written.
+    for (0..count / 2) |k| try rules.writer.print("&a<{u}", .{@as(u21, @intCast(0x4e00 + k))});
+    for (count / 2..count) |k| try rules.writer.print("&[before 1]b<{u}", .{@as(u21, @intCast(0x4e00 + k))});
+    const language = try tailoring.parse(rules.written(), buffers, null);
+    const o = language.options();
+    try expectOrder(.lt, "a", "\u{4e01}", o);
+    try expectOrder(.gt, "\u{4e00}", "\u{4e01}", o);
+    try expectOrder(.gt, "\u{4e00}", "\u{5d9f}", o);
+    try expectOrder(.lt, "\u{4e00}", "\u{5da0}", o);
+    try expectOrder(.lt, "\u{5da0}", "\u{5da1}", o);
+    try expectOrder(.lt, "\u{6d3f}", "b", o);
+}
+
+test "how long a sort key is" {
+    var room: tailoring.Room(4) = .{};
+    const language = try tailoring.parse("&n<\u{f1}&a<<x<<<y", room.buffers(), null);
+    var buffer: [64]u8 = undefined;
+    for ([_][]const u8{ "bcd", "bcd", "b\u{f1}d", "bxd", "byd" }, [_]usize{ 19, 25, 25, 29, 32 }, 0..) |text, bytes, k| {
+        var w: std.Io.Writer = .fixed(&buffer);
+        try collation.sortKey(&w, text, if (k == 0) .{} else language.options());
+        // Two bytes or four for each primary, two for each secondary, one for
+        // each tertiary, two separators of two; four more for x's place, which
+        // y has too, and three for y's own.
+        try std.testing.expectEqual(bytes, w.buffered().len);
+    }
 }
 
 test "before a character" {
@@ -128,7 +192,9 @@ test "scripts in another order" {
     try expectAscending("[reorder Cyrl]", &.{ " ", "1", cyrillic, "\u{44f}", latin, "z", greek, kana, han });
     try expectAscending("[reorder Kana Grek]", &.{ "1", kana, greek, latin, cyrillic, han });
     try expectAscending("[reorder Hani]", &.{ "1", han, "\u{9fa5}", latin, greek, kana });
-    try expectAscending("[reorder Grek Zzzz Latn]", &.{ "1", greek, cyrillic, kana, han, latin, "z" });
+    // An unassigned code point is one of the others.
+    try expectAscending("[reorder Grek Zzzz Latn]", &.{ "1", greek, cyrillic, kana, han, "\u{378}", latin, "z" });
+    try expectAscending("[reorder Hani]", &.{ han, latin, "\u{378}" });
     try expectAscending("[reorder others Latn]", &.{ "1", greek, cyrillic, kana, han, latin });
     // What the rules place goes with the script it was placed in.
     try expectAscending("[reorder Cyrl]&\u{431}<q&a<x", &.{ "1", cyrillic, "q", "\u{44f}", latin, "x", "b", greek });
@@ -145,6 +211,9 @@ test "the settings a rule text gives" {
     try std.testing.expect(o.alternate == .shifted and o.case_first == .lower);
     try std.testing.expect(o.backwards and o.case_level and o.numeric);
     try std.testing.expectEqual(&language, o.tailoring.?);
+    // A hint, whose set may hold what is syntax elsewhere.
+    try expectAscending("[optimize [q-s &<]\n]&a<q", &.{ "a", "q", "b" });
+    try expectRefused(error.InvalidRule, 0, "[optimize qrs]&a<q");
     // Canadian French.
     try expectAscending("[backwards 2]", &.{ "cote", "c\u{f4}te", "cot\u{e9}", "c\u{f4}t\u{e9}" });
 }
@@ -165,7 +234,22 @@ test "what is refused, and where" {
     try expectRefused(error.InvalidRule, 1, "&");
     try expectRefused(error.InvalidRule, 3, "&a<");
     try expectRefused(error.InvalidRule, 5, "&a<'b");
-    try expectRefused(error.InvalidRule, 4, "&a<\\");
+    try expectRefused(error.InvalidRule, 3, "&a<\\");
+    try expectRefused(error.InvalidRule, 3, "&a<\\u33");
+    try expectRefused(error.InvalidRule, 3, "&a<\\u33zz");
+    try expectRefused(error.InvalidRule, 3, "&a<\\ud800");
+    try expectRefused(error.InvalidRule, 3, "&a<\\U00110000");
+    // A number does not quote, and a quoted backslash is written twice.
+    try expectRefused(error.InvalidRule, 3, "&a<\\u002d");
+    try expectRefused(error.InvalidRule, 4, "&a<'\\-'");
+    try expectRefused(error.Unsupported, 3, "&a<\\n");
+    // The code points that keep the root's weights.
+    try expectRefused(error.InvalidRule, 3, "&a<\\uFFFE");
+    try expectRefused(error.InvalidRule, 1, "&\u{ffff}<a");
+    // A list holds no character that normalization changes or moves.
+    try expectRefused(error.InvalidRule, 6, "&a<*\u{e4}");
+    try expectRefused(error.InvalidRule, 6, "&a<*\u{323}");
+    try expectRefused(error.InvalidRule, 0, "[reorder Grek Latn Grek]");
     try expectRefused(error.InvalidRule, 0, "[strength");
     try expectRefused(error.InvalidRule, 0, "[strength 7]");
     try expectRefused(error.InvalidRule, 7, "&a<*c-b");
@@ -223,7 +307,7 @@ test "finding by a language's letters" {
 
 /// What the property below sorts: letters its rules place, alone and in
 /// sequences, others, marks, digits, and what the root contracts.
-const pieces = [_][]const u8{ "a", "c", "C", "s", "z", "d", "h", "H", "q", "\u{301}", "\u{308}", "\u{323}", "-", " ", "1", "02", "\u{431}", "\u{3b1}", "\u{4e00}", "\u{e40}", "\u{e01}", "\u{ad}", "\xff" };
+const pieces = [_][]const u8{ "a", "c", "C", "s", "z", "d", "h", "H", "q", "\u{301}", "\u{308}", "\u{323}", "-", " ", "1", "02", "\u{431}", "\u{3b1}", "\u{4e00}", "\u{e40}", "\u{e01}", "\u{ad}", "\u{ffff}", "\xff" };
 
 const languages = [_][]const u8{
     "&c<cs<<<Cs<<<CS&d<dz<dzs&s<sz<<<Sz&a<<\u{e4}&o<\u{f6}",
@@ -258,7 +342,7 @@ test "under a tailoring sort keys order texts as compare does, shared beginnings
 }
 
 /// Pieces of rules, so that many texts of them are rules.
-const syntax = [_][]const u8{ "&", "<", "<<", "<<<", "=", "*", "-", "/", "|", "'", "\\", "#", "\n", " ", "[", "]", "[before 1]", "[before 2]", "[last regular]", "[reorder Grek]", "[reorder Zzzz Latn]", "[backwards 2]", "a", "b", "ch", "\u{e4}", "\u{301}", "\u{4e00}", "0", "\u{fdfa}", "\xf0\x9f" };
+const syntax = [_][]const u8{ "&", "<", "<<", "<<<", "=", "*", "-", "/", "|", "'", "\\", "\\u0335", "\\u", "#", "\n", " ", "[", "]", "[before 1]", "[before 2]", "[last regular]", "[reorder Grek]", "[reorder Zzzz Latn]", "[backwards 2]", "a", "b", "ch", "\u{e4}", "\u{301}", "\u{4e00}", "0", "\u{fdfa}", "\xf0\x9f" };
 
 fn anyRules(_: void, case: *shakedown.Case) anyerror!void {
     var rules: std.ArrayList(u8) = .empty;

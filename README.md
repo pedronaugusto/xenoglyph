@@ -481,19 +481,19 @@ linear. The iterator carries that context from one segment to the next, since
 LB15a, LB19a, LB20a and LB21a read the item before a break. Fitting segments to
 a width is the caller's: `width.string` measures each.
 
-`line.Iterator(options)` takes the two choices CSS Text 3 gives, at compile time;
-the defaults are the rules above. `strictness` is `line-break`: `.strict`,
+`line.Iterator(options)` takes the two choices CSS Text 3 gives, at compile
+time; the defaults are the rules above. `strictness` is `line-break`: `.strict`,
 `.normal`, or `.loose`, which lets a line begin with a small kana, a prolonged
 sound mark, an iteration mark, or a hyphen after an ideograph, and breaks
 between leaders. With `chinese_or_japanese`, which the text's language says,
 `.normal` lets a line begin with the wave dash and the kana double hyphen, and
 `.loose` with centered punctuation and wide suffixes, and end with a wide
-prefix. Small kana are `.loose`'s alone as in CSS Text 3 since August 2026;
-UAX #14 and older CSS give them to `normal`. `words` is `word-break`:
-`.break_all` reads letters and digits as ideographs and breaks between any two of
-different clusters, `.keep_all` breaks between no two letters, digits or
-ideographs. A program that keeps the defaults links none of the properties the
-options read. `anywhere` is `graphemes`.
+prefix. Small kana are `.loose`'s alone as in CSS Text 3 since August 2026; UAX
+#14 and older CSS give them to `normal`. `words` is `word-break`: `.break_all`
+reads letters and digits as ideographs and breaks between any two of different
+clusters, `.keep_all` breaks between no two letters, digits or ideographs. A
+program that keeps the defaults links none of the properties the options read.
+`anywhere` is `graphemes`.
 
 ### Bidirectional text
 
@@ -631,18 +631,21 @@ needle's.
 A tailoring is a language's order as changes to the root's.
 `tailoring.parse(rules, buffers, failed)` reads it from rules in CLDR's syntax
 (UTS #35, part 5): resets, `[before n]`, the relations `<`, `<<`, `<<<` and `=`,
-starred lists with ranges, expansions, `[last regular]`, `[reorder]` of scripts,
-and the settings that are options here, which `Tailoring.options` gives with the
-tailoring. The result lives in the caller's buffers; `tailoring.Room(n)` is a
-set of them for `n` sequences. A rule that is not read is refused as
-`error.Unsupported`: sequences after a prefix and `<<<<`, which Japanese uses,
+starred lists with ranges, expansions, `\u0335` for a code point, `[last
+regular]`, `[reorder]` of scripts, and the settings that are options here, which
+`Tailoring.options` gives with the tailoring. The result lives in the caller's
+buffers; `tailoring.Room(n)` is a set of them for `n` sequences. A rule that is
+not read is refused as `error.Unsupported`: sequences after a prefix and `<<<<`,
 `[import]`, `[suppressContractions]`, `[maxVariable]` and the other positions,
 the groups of `[reorder]` that are no script, and scripts whose weights are
-implicit, Han aside. The rules of the languages are data, and not in this
-package. A tailored sequence weighs as the root's character it follows with a
-place after it in 16 bits the root leaves free, so whatever no rule names sorts
-as in the root; a sort key made with a tailoring has both halves, about twice
-the bytes, and compares only with keys of the same tailoring.
+implicit, Han aside. Of the standard orders CLDR 49 has, that leaves out those
+of Arabic, Bosnian, Chinese, Church Slavonic, Galician, Japanese, Macedonian,
+Serbian and Urdu. The rules of the languages are data, and not in this package.
+A tailored sequence weighs as the root's character it follows with a place after
+it in 16 bits the root leaves free, so whatever no rule names sorts as in the
+root; a sort key made with a tailoring has seven bytes for most letters where
+the root's has five, and compares only with keys of the same tailoring. Rules of
+any length and shape are read in about the time of sorting their sequences.
 
 ### Security
 
@@ -744,11 +747,12 @@ Lowercase, uppercase, titlecase and case folding follow chapter 3.13 of the
 Unicode Standard: full mappings (`ß` uppercases to `SS`, `ﬁ` folds to `fi`), the
 Final_Sigma context always, and SpecialCasing.txt's Lithuanian and Turkic
 tailorings when `Options.language` names them. Titlecase maps the first cased
-letter of each UAX #29 word to titlecase and everything else to lowercase; a
-dot above that letter is mapped with it, removed after a Lithuanian `i` and kept
+letter of each UAX #29 word to titlecase and everything else to lowercase; a dot
+above that letter is mapped with it, removed after a Lithuanian `i` and kept
 after a Turkic `I`, which is `İ` decomposed. Two tailorings that
-SpecialCasing.txt lacks are there as CLDR and ICU have them: `.dutch` titlecases an initial `ij` as one
-letter (`IJsland`), and `.armenian` uppercases `և` to `ԵՎ`.
+SpecialCasing.txt lacks are there as CLDR and ICU have them: `.dutch` titlecases
+an initial `ij` as one letter (`IJsland`), and `.armenian` uppercases `և` to
+`ԵՎ`.
 `case.equal` is a caseless match of chapter 3.13: `.default` (D144) is
 equality after full folding; `.canonical` (D145) folds between NFDs,
 NFD(toCasefold(NFD(X))); `.identifier` (D147) is toNFKC_Casefold(NFD(X)),
