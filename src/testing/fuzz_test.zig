@@ -299,6 +299,44 @@ test "graphemes, words, sentences and lines of any text are the rules read liter
     try shakedown.check(std.testing.allocator, {}, againstOracle, .{ .cases = 3000 });
 }
 
+/// Characters the line options treat apart, beside `interesting`.
+const breakable = [_]u21{ 'a', '1', '.', '-', '$', '%', ' ', '\n', 0x301, 0x3041, 0x3042, 0x30fc, 0x3005, 0x301c, 0x2010, 0x2013, 0x2026, 0xff01, 0x30fb, 0xff05, 0xffe5, 0x4e00, 0x1100, 0x1161, 0xac00, 0x915, 0x94d, 0x1b05, 0x1b44, 0xff08, 0xff09, 0x200b, 0x1f1e6, 0x1f3fb };
+
+fn lineOptions(_: void, case: *shakedown.Case) anyerror!void {
+    var out: std.ArrayList(u8) = .empty;
+    for (0..gen.intRange(case.source, usize, 0, 24)) |_| {
+        var buffer: [4]u8 = undefined;
+        const cp = gen.oneOf(case.source, u21, &breakable);
+        const len = std.unicode.utf8Encode(cp, &buffer) catch unreachable; // unreachable: none is a surrogate
+        try out.appendSlice(case.gpa, buffer[0..len]);
+    }
+    const bytes = out.items;
+    case.note("text: {any}", .{bytes});
+    var g: grapheme.Iterator(.{}) = .init(bytes);
+    var clusters = try expectCover(bytes, &g);
+    defer clusters.deinit(std.testing.allocator);
+    inline for (comptime std.enums.values(xenoglyph.line.Options.Strictness)) |strictness| inline for (.{ false, true }) |cj| {
+        const normal: xenoglyph.line.Options = .{ .strictness = strictness, .chinese_or_japanese = cj };
+        var usual: xenoglyph.line.Iterator(normal) = .init(bytes);
+        var ends = try expectCover(bytes, &usual);
+        defer ends.deinit(std.testing.allocator);
+        // `.keep_all` only takes breaks away.
+        var kept: xenoglyph.line.Iterator(.{ .strictness = strictness, .chinese_or_japanese = cj, .words = .keep_all }) = .init(bytes);
+        var fewer = try expectCover(bytes, &kept);
+        defer fewer.deinit(std.testing.allocator);
+        for (fewer.items) |end| try std.testing.expect(std.mem.findScalar(usize, ends.items, end) != null);
+        // `.break_all` breaks no cluster, but where a line must end.
+        var all: xenoglyph.line.Iterator(.{ .strictness = strictness, .chinese_or_japanese = cj, .words = .break_all }) = .init(bytes);
+        while (all.nextBreak()) |b| {
+            if (!b.mandatory) try std.testing.expect(std.mem.findScalar(usize, clusters.items, b.span.end.raw()) != null);
+        }
+    };
+}
+
+test "under every option lines cover any text, keeping words adds no break and breaking them splits no cluster" {
+    try shakedown.check(std.testing.allocator, {}, lineOptions, .{ .cases = 2000 });
+}
+
 fn widths(_: void, case: *shakedown.Case) anyerror!void {
     const bytes = try text(case);
     var d: utf8.Iterator = .init(bytes);

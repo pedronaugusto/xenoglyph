@@ -1,6 +1,7 @@
 //! Line break opportunities (UAX #14): the default rules LB1 to LB31 of
-//! Unicode 18.0.0, with no tailoring. A segment ends where a line may break,
-//! and `Break.mandatory` says where it must: after a hard line break.
+//! Unicode 18.0.0, and the tailorings CSS names `line-break` and `word-break`,
+//! as `Options`. A segment ends where a line may break, and `Break.mandatory`
+//! says where it must: after a hard line break.
 //!
 //! The rules read context on both sides of a position. Behind it, what they
 //! read reduces to a few values carried forward (the last two items, the
@@ -17,10 +18,53 @@ const records = @import("records.zig");
 const utf8 = @import("utf8.zig");
 const grapheme = @import("grapheme.zig");
 const domains = @import("domains.zig");
+const properties = @import("properties.zig");
 
 const Class = classes.LineBreak;
 const Line = classes.Line;
 pub const Span = grapheme.Span;
+
+/// Where lines break beyond UAX #14's default rules, which the default values
+/// are: CSS Text 3's `line-break` (§5.3) and `word-break` (§5.2). What the
+/// options do not ask for is not compiled in.
+pub const Options = struct {
+    /// What may begin a line of Chinese or Japanese.
+    strictness: Strictness = .strict,
+    /// Where a break may come within a word.
+    words: Words = .normal,
+    /// The text is Chinese or Japanese, where CSS lets `.normal` and `.loose`
+    /// break before more characters. The text's language says so, not its
+    /// characters.
+    chinese_or_japanese: bool = false,
+
+    pub const Strictness = enum {
+        /// No line begins with a small kana, a prolonged sound mark or any
+        /// other nonstarter: the default rules.
+        strict,
+        /// Small kana and the prolonged sound mark (Line_Break CJ) are as
+        /// other kana. In Chinese or Japanese a line may also begin with
+        /// U+301C WAVE DASH and U+30A0 KATAKANA-HIRAGANA DOUBLE HYPHEN.
+        normal,
+        /// As `.normal`, for short lines. A line may also begin with an
+        /// iteration mark (々, 〻, ゝ, ゞ, ヽ, ヾ), with U+2010 HYPHEN or
+        /// U+2013 EN DASH after an ideograph, and break between two leaders
+        /// or ellipses. In Chinese or Japanese it may also begin with a
+        /// centered mark (・ ： ； ･ ‼ ⁇ ⁈ ⁉ ！ ？) or a wide suffix (％),
+        /// and end with a wide prefix (￥).
+        loose,
+    };
+
+    pub const Words = enum {
+        /// By the default rules: between ideographs, not between letters.
+        normal,
+        /// Between any two letters or digits, as if they were ideographs, but
+        /// for those of one grapheme cluster. `strictness` holds as before.
+        break_all,
+        /// Not between two letters, digits or ideographs, whatever
+        /// `strictness` allows: as Korean is set, with breaks at spaces.
+        keep_all,
+    };
+};
 
 /// A line's byte range, and whether it must end there.
 pub const Break = struct {
@@ -68,6 +112,17 @@ fn aksara(i: Item) bool {
     return i.class == .aksara or i.class == .aksara_start or i.dotted_circle;
 }
 
+/// What `Options` ask of a code point beyond its class.
+const Traits = struct {
+    /// A break may come before it where the rules for its class have none: it
+    /// is read as an ideograph from there, after what `freed` says.
+    freed: enum { never, always, after_ideograph, after_inseparable } = .never,
+    /// A wide prefix a break may come after: read as an ideograph from there.
+    ends_line: bool = false,
+    /// A letter, digit or ideograph: `.keep_all` holds two of them together.
+    in_word: bool = false,
+};
+
 /// What the rules read behind a position, carried forward item by item.
 pub const Behind = struct {
     /// Before the first code point: no position has been decided.
@@ -85,13 +140,16 @@ pub const Behind = struct {
     number: enum { none, digits, closed } = .none,
     /// The run of regional indicators ending at `last` is odd (LB30a).
     ri_odd: bool = false,
+    /// What the options ask of `last`.
+    ends_line: bool = false,
+    in_word: bool = false,
 
     fn lastIs(b: Behind, c: Class) bool {
         return if (b.last) |l| l.class == c else false;
     }
 
     /// Takes in the code point `record` stands for.
-    fn push(b: *Behind, record: Line) void {
+    fn push(b: *Behind, record: Line, traits: Traits) void {
         defer b.started = true;
         defer b.raw = record.class;
         // LB9: a mark or joiner after a base joins it and changes nothing.
@@ -110,6 +168,8 @@ pub const Behind = struct {
         }
         b.before = b.last;
         b.last = item;
+        b.ends_line = traits.ends_line;
+        b.in_word = traits.in_word;
     }
 };
 
@@ -142,7 +202,124 @@ inline fn readLine(bytes: []const u8) struct { record: Line, len: u3 } {
     return .{ .record = records.line(d.code_point), .len = d.len };
 }
 
+/// A code point as the options have the rules read it.
+const Reading = struct { record: Line, len: u3, code_point: u21, traits: Traits = .{} };
+
+inline fn read(comptime options: Options, bytes: []const u8) Reading {
+    const d: utf8.Decoded = if (bytes[0] < 0x80) .{ .code_point = bytes[0], .len = 1 } else utf8.decode(bytes);
+    var r: Reading = .{
+        .record = if (d.code_point < 0x80) ascii[d.code_point] else records.line(d.code_point),
+        .len = d.len,
+        .code_point = d.code_point,
+    };
+    if (options.strictness != .strict) loosen(options, &r);
+    switch (options.words) {
+        .normal => {},
+        .break_all => if (wordClass(r.record.class)) {
+            r.record.class = .ideographic;
+        },
+        .keep_all => r.traits.in_word = r.record.class == .ideographic or wordClass(r.record.class) or
+            (r.record.class == .nonstarter and nonstarterLetter(r.code_point)),
+    }
+    return r;
+}
+
+/// `strictness` below `.strict` (CSS Text 3 §5.3), for what is not ASCII.
+fn loosen(comptime options: Options, r: *Reading) void {
+    const cp = r.code_point;
+    const loose = options.strictness == .loose;
+    switch (r.record.class) {
+        .nonstarter => if (properties.lineBreak(cp) == .conditional_japanese_starter) {
+            r.record.class = .ideographic;
+        } else switch (cp) {
+            0x301c, 0x30a0 => if (options.chinese_or_japanese) {
+                r.traits.freed = .always;
+            },
+            0x3005, 0x303b, 0x309d, 0x309e, 0x30fd, 0x30fe => if (loose) {
+                r.traits.freed = .always;
+            },
+            0x30fb, 0xff1a, 0xff1b, 0xff65, 0x203c, 0x2047, 0x2048, 0x2049 => if (loose and options.chinese_or_japanese) {
+                r.traits.freed = .always;
+            },
+            else => {},
+        },
+        .exclamation => if (loose and options.chinese_or_japanese and (cp == 0xff01 or cp == 0xff1f)) {
+            r.traits.freed = .always;
+        },
+        .break_after, .unambiguous_hyphen => if (loose and (cp == 0x2010 or cp == 0x2013)) {
+            r.traits.freed = .after_ideograph;
+        },
+        .inseparable => if (loose) {
+            r.traits.freed = .after_inseparable;
+        },
+        .postfix_numeric => if (loose and options.chinese_or_japanese and wide(cp)) {
+            r.traits.freed = .always;
+        },
+        .prefix_numeric => if (loose and options.chinese_or_japanese and wide(cp)) {
+            r.traits.ends_line = true;
+        },
+        else => {},
+    }
+}
+
+/// East_Asian_Width A, F or W, which CSS asks of prefixes and suffixes.
+fn wide(cp: u21) bool {
+    return switch (properties.eastAsianWidth(cp)) {
+        .ambiguous, .fullwidth, .wide => true,
+        .neutral, .halfwidth, .narrow => false,
+    };
+}
+
+/// The classes of letters and digits but for ideographs and nonstarters. LB1
+/// has read SA and AI as AL.
+fn wordClass(c: Class) bool {
+    return switch (c) {
+        .alphabetic, .hebrew_letter, .numeric, .jl, .jv, .jt, .h2, .h3, .aksara, .aksara_prebase, .aksara_start => true,
+        else => false,
+    };
+}
+
+/// Whether a nonstarter is a letter: a small kana, an iteration mark.
+fn nonstarterLetter(cp: u21) bool {
+    return switch (properties.generalCategory(cp)) {
+        .uppercase_letter, .lowercase_letter, .titlecase_letter, .modifier_letter, .other_letter => true,
+        else => false,
+    };
+}
+
 const Decision = enum { mandatory, allowed, prohibited };
+
+/// The rules at the position before `r`, which ends at `end`, as `options`
+/// change them. `cluster` is whether a grapheme cluster starts there, read
+/// only under `.break_all`.
+inline fn decideReading(comptime options: Options, b: *const Behind, r: Reading, bytes: []const u8, end: usize, cluster: bool) Decision {
+    var record = r.record;
+    var behind = b;
+    var changed: Behind = undefined;
+    if (options.strictness == .loose or (options.strictness == .normal and options.chinese_or_japanese)) {
+        const free = switch (r.traits.freed) {
+            .never => false,
+            .always => true,
+            .after_ideograph => b.lastIs(.ideographic),
+            .after_inseparable => b.lastIs(.inseparable),
+        };
+        if (free) record.class = .ideographic;
+        if (b.ends_line) if (b.last) |last| {
+            var read_as = last;
+            read_as.class = .ideographic;
+            changed = b.*;
+            changed.last = read_as;
+            behind = &changed;
+        };
+    }
+    const decision = decide(behind, record, bytes, end);
+    if (decision != .allowed) return decision;
+    return switch (options.words) {
+        .normal => .allowed,
+        .break_all => if (cluster) .allowed else .prohibited,
+        .keep_all => if (b.in_word and r.traits.in_word) .prohibited else .allowed,
+    };
+}
 
 /// The rules at the position before the code point `record`, which starts
 /// at `at` and ends at `end`.
@@ -266,7 +443,9 @@ fn decideItems(b: *const Behind, left: Item, r: Item, bytes: []const u8, end: us
     return .allowed; // LB31
 }
 
-/// What comes after the item at a position, read only when a rule asks.
+/// What comes after the item at a position, read only when a rule asks, and by
+/// its own class whatever the options: a digit is one here, so that a space
+/// before ".5" stays a place to break under `.break_all`.
 const ahead = struct {
     fn first(text: []const u8, from: usize) ?Item {
         const n = itemAt(text, from) orelse return null;
@@ -292,62 +471,69 @@ fn attachedEnd(bytes: []const u8, end: usize, r: Item) usize {
     return at;
 }
 
-/// The line break opportunities of a string, in order: each segment ends
+/// The line break opportunities of a string as `options` have them, in order: each segment ends
 /// where a line may break.
-pub const Iterator = struct {
-    bytes: []const u8,
-    /// Private: where the next segment starts; `offset` reads it.
-    start: usize = 0,
-    /// Private: where the next undecided code point starts.
-    at: usize = 0,
-    /// Private: the context behind `at`.
-    behind: Behind = .{},
+pub fn Iterator(comptime options: Options) type {
+    return struct {
+        const Self = @This();
 
-    pub fn init(bytes: []const u8) Iterator {
-        return .{ .bytes = bytes };
-    }
+        bytes: []const u8,
+        /// Private: where the next segment starts; `offset` reads it.
+        start: usize = 0,
+        /// Private: where the next undecided code point starts.
+        at: usize = 0,
+        /// Private: the context behind `at`.
+        behind: Behind = .{},
+        /// Private: where clusters start, for `.break_all`.
+        clusters: if (options.words == .break_all) grapheme.Breaker(.{}) else void = if (options.words == .break_all) .{} else {},
 
-    /// Where the next segment starts.
-    pub fn offset(it: *const Iterator) domains.Bytes {
-        return .fromRaw(it.start);
-    }
-
-    /// The next segment, or null at the end.
-    pub fn next(it: *Iterator) ?[]const u8 {
-        const b = it.nextBreak() orelse return null;
-        return b.span.of(it.bytes);
-    }
-
-    /// The next segment's byte range, or null at the end.
-    pub fn nextSpan(it: *Iterator) ?Span {
-        const b = it.nextBreak() orelse return null;
-        return b.span;
-    }
-
-    /// The next segment and whether the line must end after it, or null at
-    /// the end.
-    pub fn nextBreak(it: *Iterator) ?Break {
-        const bytes = it.bytes;
-        const start = it.start;
-        if (start >= bytes.len) return null;
-        while (it.at < bytes.len) {
-            const at = it.at;
-            const n = readLine(bytes[at..]);
-            const decision: Decision = if (it.behind.started) decide(&it.behind, n.record, bytes, at + n.len) else .prohibited;
-            it.behind.push(n.record);
-            it.at = at + n.len;
-            if (decision != .prohibited and at > start) {
-                it.start = at;
-                return .{ .span = .{ .start = .fromRaw(start), .end = .fromRaw(at) }, .mandatory = decision == .mandatory };
-            }
+        pub fn init(bytes: []const u8) Self {
+            return .{ .bytes = bytes };
         }
-        it.start = bytes.len;
-        return .{ .span = .{ .start = .fromRaw(start), .end = .fromRaw(bytes.len) }, .mandatory = hard(it.behind.raw) };
-    }
-};
+
+        /// Where the next segment starts.
+        pub fn offset(it: *const Self) domains.Bytes {
+            return .fromRaw(it.start);
+        }
+
+        /// The next segment, or null at the end.
+        pub fn next(it: *Self) ?[]const u8 {
+            const b = it.nextBreak() orelse return null;
+            return b.span.of(it.bytes);
+        }
+
+        /// The next segment's byte range, or null at the end.
+        pub fn nextSpan(it: *Self) ?Span {
+            const b = it.nextBreak() orelse return null;
+            return b.span;
+        }
+
+        /// The next segment and whether the line must end after it, or null at
+        /// the end.
+        pub fn nextBreak(it: *Self) ?Break {
+            const bytes = it.bytes;
+            const start = it.start;
+            if (start >= bytes.len) return null;
+            while (it.at < bytes.len) {
+                const at = it.at;
+                const n = read(options, bytes[at..]);
+                const cluster = if (options.words == .break_all) it.clusters.next(n.code_point) else true;
+                const decision: Decision = if (it.behind.started) decideReading(options, &it.behind, n, bytes, at + n.len, cluster) else .prohibited;
+                it.behind.push(n.record, n.traits);
+                it.at = at + n.len;
+                if (decision != .prohibited and at > start) {
+                    it.start = at;
+                    return .{ .span = .{ .start = .fromRaw(start), .end = .fromRaw(at) }, .mandatory = decision == .mandatory };
+                }
+            }
+            it.start = bytes.len;
+            return .{ .span = .{ .start = .fromRaw(start), .end = .fromRaw(bytes.len) }, .mandatory = hard(it.behind.raw) };
+        }
+    };
+}
 
 /// The line break opportunities of `bytes` by UAX #14's default rules.
-pub fn iterate(bytes: []const u8) Iterator {
+pub fn iterate(bytes: []const u8) Iterator(.{}) {
     return .init(bytes);
 }
 
@@ -359,4 +545,68 @@ test "breaks of a sentence" {
     var hard_break = iterate("a\r\nb");
     try std.testing.expect(hard_break.nextBreak().?.mandatory);
     try std.testing.expect(!hard_break.nextBreak().?.mandatory);
+}
+
+/// The segments of `text` under `options`, joined by "|".
+fn expectBreaks(comptime options: Options, want: []const u8, text: []const u8) !void {
+    var buffer: [256]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buffer);
+    var it: Iterator(options) = .init(text);
+    while (it.nextSpan()) |span| {
+        if (span.start.raw() != 0) try w.writeByte('|');
+        try w.writeAll(span.of(text));
+    }
+    try std.testing.expectEqualStrings(want, w.buffered());
+}
+
+// What CSS Text 3 lists in 5.3, character by character.
+test "strictness" {
+    const normal: Options = .{ .strictness = .normal };
+    const loose: Options = .{ .strictness = .loose };
+    const normal_cj: Options = .{ .strictness = .normal, .chinese_or_japanese = true };
+    const loose_cj: Options = .{ .strictness = .loose, .chinese_or_japanese = true };
+    // Small kana and the prolonged sound mark.
+    const ramen = "\u{30e9}\u{30fc}\u{30e1}\u{30f3}";
+    try expectBreaks(.{}, "\u{30e9}\u{30fc}|\u{30e1}|\u{30f3}", ramen);
+    try expectBreaks(normal, "\u{30e9}|\u{30fc}|\u{30e1}|\u{30f3}", ramen);
+    // The wave dash.
+    try expectBreaks(normal, "\u{4e8c}\u{301c}|\u{4e09}", "\u{4e8c}\u{301c}\u{4e09}");
+    try expectBreaks(normal_cj, "\u{4e8c}|\u{301c}|\u{4e09}", "\u{4e8c}\u{301c}\u{4e09}");
+    try expectBreaks(.{ .chinese_or_japanese = true }, "\u{4e8c}\u{301c}|\u{4e09}", "\u{4e8c}\u{301c}\u{4e09}");
+    // Iteration marks, leaders, and hyphens after an ideograph.
+    try expectBreaks(normal_cj, "\u{6614}\u{3005}", "\u{6614}\u{3005}");
+    try expectBreaks(loose, "\u{6614}|\u{3005}", "\u{6614}\u{3005}");
+    try expectBreaks(normal_cj, "\u{6614}\u{2026}\u{2026}", "\u{6614}\u{2026}\u{2026}");
+    try expectBreaks(loose, "\u{6614}\u{2026}|\u{2026}", "\u{6614}\u{2026}\u{2026}");
+    try expectBreaks(normal_cj, "\u{6614}\u{2010}|\u{6614}", "\u{6614}\u{2010}\u{6614}");
+    try expectBreaks(loose, "\u{6614}|\u{2010}|\u{6614}", "\u{6614}\u{2010}\u{6614}");
+    try expectBreaks(loose, "a\u{2013}|b", "a\u{2013}b");
+    // Centered marks, wide suffixes and prefixes, in Chinese or Japanese.
+    try expectBreaks(loose, "\u{6614}\u{ff01}|\u{6614}", "\u{6614}\u{ff01}\u{6614}");
+    try expectBreaks(loose_cj, "\u{6614}|\u{ff01}|\u{6614}", "\u{6614}\u{ff01}\u{6614}");
+    try expectBreaks(loose_cj, "\u{6614}|\u{30fb}|\u{6614}", "\u{6614}\u{30fb}\u{6614}");
+    try expectBreaks(loose, "\u{ffe5}\u{ff15}\u{ff05}", "\u{ffe5}\u{ff15}\u{ff05}");
+    try expectBreaks(loose_cj, "\u{ffe5}|\u{ff15}|\u{ff05}", "\u{ffe5}\u{ff15}\u{ff05}");
+    // Narrow ones hold, and so does what an opening bracket holds.
+    try expectBreaks(loose_cj, "$5%", "$5%");
+    try expectBreaks(loose_cj, "\u{ff08}\u{ff01}\u{ff09}", "\u{ff08}\u{ff01}\u{ff09}");
+}
+
+test "breaks within words, and none between them" {
+    const all: Options = .{ .words = .break_all };
+    const keep: Options = .{ .words = .keep_all };
+    try expectBreaks(all, "w|o|r|d |1|2", "word 12");
+    try expectBreaks(all, "\u{5b57}|(a), |b", "\u{5b57}(a), b");
+    try expectBreaks(all, "a |.|5", "a .5");
+    // A cluster holds: a letter and its accent, a syllable of jamo.
+    try expectBreaks(all, "e\u{301}|a", "e\u{301}a");
+    try expectBreaks(all, "\u{1100}\u{1161}|\u{1102}\u{1161}", "\u{1100}\u{1161}\u{1102}\u{1161}");
+    // No line begins with a small kana for it.
+    try expectBreaks(all, "\u{30e9}\u{30fc}|a|b", "\u{30e9}\u{30fc}ab");
+    const korean = "\u{d55c}\u{ad6d} \u{b2e8}\u{c5b4}";
+    try expectBreaks(.{}, "\u{d55c}|\u{ad6d} |\u{b2e8}|\u{c5b4}", korean);
+    try expectBreaks(keep, "\u{d55c}\u{ad6d} |\u{b2e8}\u{c5b4}", korean);
+    // Punctuation is still a place to break, and strictness is not.
+    try expectBreaks(keep, "\u{65e5}\u{672c}\u{3001}|\u{4e2d}a", "\u{65e5}\u{672c}\u{3001}\u{4e2d}a");
+    try expectBreaks(.{ .words = .keep_all, .strictness = .loose }, "\u{6614}\u{3005}\u{30e9}\u{30fc}\u{30e1}", "\u{6614}\u{3005}\u{30e9}\u{30fc}\u{30e1}");
 }

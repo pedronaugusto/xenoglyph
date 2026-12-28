@@ -23,6 +23,7 @@ pub fn main() !void {
     properties();
     stream();
     lines();
+    wrapping();
     bidirectional();
     try encodings();
     try collating();
@@ -158,6 +159,16 @@ fn lines() void {
         std.debug.assert(b.mandatory == (want[want.len - 1] == '\n'));
     }
     // --- README:lines ---
+}
+
+fn wrapping() void {
+    // --- README:wrapping ---
+    // Korean breaks at spaces only, as CSS's `word-break: keep-all` has it.
+    const text = "\u{d55c}\u{ad6d}\u{c5b4} \u{bb38}\u{c7a5}";
+    var it: xenoglyph.line.Iterator(.{ .words = .keep_all }) = .init(text);
+    std.debug.assert(std.mem.eql(u8, it.next().?, "\u{d55c}\u{ad6d}\u{c5b4} "));
+    std.debug.assert(std.mem.eql(u8, it.next().?, "\u{bb38}\u{c7a5}"));
+    // --- README:wrapping ---
 }
 
 fn stream() void {

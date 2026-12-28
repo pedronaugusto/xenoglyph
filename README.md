@@ -183,6 +183,20 @@ for ([_][]const u8{ "A ", "(quick) ", "test", "\u{2014}", "costs ", "$12.50.\n" 
 ```
 <!-- END GENERATED -->
 
+Lines by the choices CSS gives, for Chinese, Japanese and Korean:
+
+<!-- BEGIN GENERATED zig build docs -- wrapping -->
+```zig
+const xenoglyph = @import("xenoglyph");
+
+// Korean breaks at spaces only, as CSS's `word-break: keep-all` has it.
+const text = "\u{d55c}\u{ad6d}\u{c5b4} \u{bb38}\u{c7a5}";
+var it: xenoglyph.line.Iterator(.{ .words = .keep_all }) = .init(text);
+std.debug.assert(std.mem.eql(u8, it.next().?, "\u{d55c}\u{ad6d}\u{c5b4} "));
+std.debug.assert(std.mem.eql(u8, it.next().?, "\u{bb38}\u{c7a5}"));
+```
+<!-- END GENERATED -->
+
 Normal forms and case, written to any `std.Io.Writer`, and caseless matching:
 
 <!-- BEGIN GENERATED zig build docs -- transform -->
@@ -439,7 +453,7 @@ one U+FFFD and takes only its own bytes, as the Unicode Standard recommends
 ### Line breaking
 
 Line break opportunities follow UAX #14's default rules LB1 to LB31 for Unicode
-18.0.0, with no tailoring, and with LB1's default resolution of the classes it
+18.0.0, and with LB1's default resolution of the classes it
 leaves open: AI, SG and XX are AL, SA is CM for a mark and AL otherwise, CJ is
 NS. A segment ends where a line may break; `Break.mandatory` is set where it
 ends with a hard line break (BK, CR, LF, NL). What the rules read behind a
@@ -450,6 +464,18 @@ read ahead, at most two items, is read only when a rule asks, so a pass is
 linear. The iterator carries that context from one segment to the next, since
 LB15a, LB19a, LB20a and LB21a read the item before a break. Fitting segments to
 a width is the caller's: `width.string` measures each.
+
+`line.Iterator(options)` takes the two choices CSS Text 3 gives, at compile time;
+the defaults are the rules above. `strictness` is `line-break`: `.strict`,
+`.normal`, which lets a line begin with a small kana or a prolonged sound mark,
+or `.loose`, which adds iteration marks, hyphens after an ideograph and breaks
+between leaders. With `chinese_or_japanese`, which the text's language says,
+`.normal` adds the wave dash and the kana double hyphen, and `.loose` centered
+punctuation, wide suffixes and wide prefixes. `words` is `word-break`:
+`.break_all` reads letters and digits as ideographs and breaks between any two of
+different clusters, `.keep_all` breaks between no two letters, digits or
+ideographs. A program that keeps the defaults links none of the properties the
+options read. `anywhere` is `graphemes`.
 
 ### Bidirectional text
 
@@ -817,7 +843,8 @@ that writes takes its `*std.Io.Writer` first.
 | `grapheme.count(text, rules)` | How many clusters a string holds, as `Clusters` |
 | `words(text)`, `word.isWordLike(segment)` | Words and the runs between them; whether a segment is a word |
 | `sentences(text)` | Sentences |
-| `lines(text)`, `line.Iterator.nextBreak()` | Line break opportunities, each with whether the break is mandatory |
+| `lines(text)`, `Iterator.nextBreak()` | Line break opportunities, each with whether the break is mandatory |
+| `line.Iterator(options)`, `line.Options` | The same by CSS's `line-break` and `word-break` |
 | `normalize.write(writer, form, text)`, `normalize.Iterator(form)` | NFD, NFC, NFKD, NFKC, NFKC_Casefold or NFKC_Simple_Casefold of a text |
 | `normalize.isNormalized`, `normalize.quickCheck`, `normalize.equal` | Whether a text is in a form; UAX #15's quick check; whether two texts have the same normal form |
 | `normalize.combiningClass`, `normalize.decompose`, `normalize.compose` | Canonical_Combining_Class, a code point's full decomposition, a primary composite |
@@ -876,7 +903,7 @@ property's default, as an unassigned code point does.
 
 ## Scope
 
-- No tailoring of words, sentences or lines, no dictionary segmentation for
+- No tailoring of words or sentences, no dictionary segmentation for
   Thai, Lao, Khmer, Myanmar, Chinese or Japanese (SA lines break only at
   spaces and punctuation), no hyphenation, and no locale data.
 - No shaping or rendering: widths are the cells a monospace terminal gives

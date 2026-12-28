@@ -8,6 +8,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Breaking
 
+- `line.Iterator` takes its options at compile time: `line.Iterator(.{})` for `line.Iterator`, the type `line.iterate`,
+  also `lines`, returns. Private state is new: `line.Behind.ends_line`, `line.Behind.in_word` and
+  `line.Iterator.clusters`.
 - `collation.Element` holds each weight in 32 bits, the root table's in the high half: `collation.Element.secondary` and
   `collation.Element.tertiary` are `u32`, and `collation.Element.case` is new, with a default. Private state of
   `collation.Elements` is new: `collation.Elements.tailoring`. `compare` and `sortKey` are called as before, and a sort
@@ -15,6 +18,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `line.Options`, for `line.Iterator`: CSS's `line-break` as `strictness` (`.strict`, `.normal`, `.loose`, with
+  `chinese_or_japanese`) and its `word-break` as `words` (`.normal`, `.break_all`, `.keep_all`). The defaults are UAX
+  #14's rules, as before.
 - Sorting in a language's order: `tailoring.parse(rules, buffers, failed)` reads rules in CLDR's syntax (UTS #35, part
   5) into a `collation.Tailoring`, `tailoring.Room(n)` is the memory for one, `Options.tailoring` takes it, and
   `Tailoring.options` gives it with the settings the rules ask for. The languages' rules are not in the package.

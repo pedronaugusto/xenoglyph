@@ -255,7 +255,7 @@ test "emoji-test.txt: every sequence is one cluster, and a qualified one two col
 }
 
 fn lineCase(c: *const Case, number: usize) !void {
-    var it: breaking.Iterator = .init(c.bytes());
+    var it: breaking.Iterator(.{}) = .init(c.bytes());
     try expectSegments(c, &it, number);
 }
 
