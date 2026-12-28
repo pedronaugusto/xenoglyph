@@ -43,7 +43,11 @@
 //!
 //! A terminal that measures by code point (wcwidth, mode 2027 off) is
 //! `.method = .codepoint`: the sum of the code points' columns.
+//!
+//! `prefix` and `suffix` cut a text to a width and `fit` writes it in a
+//! field of one. By either method a cut falls between clusters.
 const std = @import("std");
+const aegis = @import("aegis");
 const classes = @import("classes.zig");
 const grapheme = @import("grapheme.zig");
 const records = @import("records.zig");
@@ -182,6 +186,113 @@ pub fn string(bytes: []const u8, comptime options: Options) Columns {
     return .fromRaw(total);
 }
 
+/// A part of a text, and the columns it takes.
+pub const Part = struct {
+    span: domains.Span,
+    columns: Columns,
+};
+
+/// The longest start of `bytes` that takes no more than `room` columns, in
+/// whole clusters by `options.rules`. A cluster of two columns with one left
+/// is not in it, so it can be a column short of `room`. The text is read no
+/// further than the first cluster that does not fit; clusters of no columns
+/// (a line break or another control among them) always do.
+pub fn prefix(bytes: []const u8, room: Columns, comptime options: Options) Part {
+    var it: grapheme.Iterator(options.rules) = .init(bytes);
+    var left = room;
+    while (true) {
+        const start = it.offset();
+        const span = it.nextSpan() orelse return partOf(.{ .start = .fromRaw(0), .end = start }, room, left);
+        left = without(left, span.of(bytes), options) orelse return partOf(.{ .start = .fromRaw(0), .end = start }, room, left);
+    }
+}
+
+/// The longest end of `bytes` that takes no more than `room` columns, in
+/// whole clusters by `options.rules`: `prefix` from the other end, read back
+/// no further than the first cluster that does not fit.
+pub fn suffix(bytes: []const u8, room: Columns, comptime options: Options) Part {
+    const end: domains.Bytes = .fromRaw(bytes.len);
+    var it: grapheme.Iterator(options.rules) = .initAt(bytes, end);
+    var left = room;
+    while (true) {
+        const start = it.offset();
+        const span = it.prevSpan() orelse return partOf(.{ .start = start, .end = end }, room, left);
+        left = without(left, span.of(bytes), options) orelse return partOf(.{ .start = start, .end = end }, room, left);
+    }
+}
+
+/// `left` less the columns of `one`, a cluster, or null where it does not fit.
+fn without(left: Columns, one: []const u8, comptime options: Options) ?Columns {
+    const taken = switch (options.method) {
+        .cluster => cluster(one, options),
+        .codepoint => string(one, options),
+    };
+    return difference(left, taken);
+}
+
+fn difference(a: Columns, b: Columns) ?Columns {
+    if (a.compare(b) == .lt) return null;
+    return a.sub(b) catch aegis.assert.never("the columns taken are no more than there are");
+}
+
+fn partOf(span: domains.Span, room: Columns, left: Columns) Part {
+    return .{ .span = span, .columns = difference(room, left) orelse aegis.assert.never("what is left is no more than the room") };
+}
+
+/// How `fit` puts a text in a field.
+pub const Fit = struct {
+    /// The end a text wider than the field loses.
+    cut: End = .end,
+    /// What stands where the text was cut, as "…". It takes its columns from
+    /// the field, and is left out where it is wider than the field itself.
+    mark: []const u8 = "",
+    /// Where the spaces go that fill a field wider than the text.
+    pad: Pad = .after,
+
+    pub const End = enum { start, end };
+    pub const Pad = enum {
+        /// No spaces: the text takes what it takes, up to the field.
+        none,
+        /// The text at the left of the field.
+        after,
+        /// The text at the right.
+        before,
+        /// The text in the middle, the odd space after it.
+        around,
+    };
+};
+
+/// Writes `text` in a field `columns` wide: cut where it is wider, filled
+/// with spaces where it is narrower, also by the column a wide cluster at the
+/// cut leaves. Gives the columns written: `columns`, or with `.pad = .none`
+/// as many as the text took. `text` is one line: a line break in it takes no
+/// columns and is written as it is.
+pub fn fit(w: *std.Io.Writer, text: []const u8, columns: Columns, how: Fit, comptime options: Options) std.Io.Writer.Error!Columns {
+    var part = prefix(text, columns, options);
+    var mark: []const u8 = "";
+    if (!part.span.end.eql(.fromRaw(text.len))) {
+        const room = difference(columns, string(how.mark, options));
+        if (room != null) mark = how.mark;
+        part = switch (how.cut) {
+            .end => prefix(text, room orelse columns, options),
+            .start => suffix(text, room orelse columns, options),
+        };
+    }
+    const taken = part.columns.add(string(mark, options)) catch aegis.assert.never("the text was cut to leave the mark its columns");
+    const spare: usize = if (how.pad == .none) 0 else (difference(columns, taken) orelse aegis.assert.never("the text was cut to the field")).raw();
+    const before = switch (how.pad) {
+        .none, .after => 0,
+        .before => spare,
+        .around => spare / 2,
+    };
+    try w.splatByteAll(' ', before);
+    if (how.cut == .start) try w.writeAll(mark);
+    try w.writeAll(part.span.of(text));
+    if (how.cut == .end) try w.writeAll(mark);
+    try w.splatByteAll(' ', spare - before);
+    return if (how.pad == .none) taken else columns;
+}
+
 test "the model's examples" {
     const t = std.testing;
     try t.expectEqual(2, cluster("\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}", .{}).raw());
@@ -202,4 +313,72 @@ test "the model's examples" {
     try t.expectEqual(3, string("a\u{1f3fb}", .{}).raw());
     try t.expectEqual(2, string("a\u{1f3fb}", .{ .rules = .{} }).raw());
     try t.expectEqual(6, string("日本語", .{}).raw());
+}
+
+fn expectPart(want: []const u8, columns: usize, text: []const u8, got: Part) !void {
+    try std.testing.expectEqualStrings(want, got.span.of(text));
+    try std.testing.expectEqual(columns, got.columns.raw());
+}
+
+test "cutting to a width keeps whole clusters, from either end" {
+    const text = "ae\u{301}\u{65e5}\u{672c}b";
+    try expectPart("", 0, text, prefix(text, .fromRaw(0), .{}));
+    try expectPart("ae\u{301}", 2, text, prefix(text, .fromRaw(2), .{}));
+    // A wide cluster with one column left is not cut in half.
+    try expectPart("ae\u{301}", 2, text, prefix(text, .fromRaw(3), .{}));
+    try expectPart("ae\u{301}\u{65e5}", 4, text, prefix(text, .fromRaw(4), .{}));
+    try expectPart(text, 7, text, prefix(text, .fromRaw(7), .{}));
+    try expectPart(text, 7, text, prefix(text, .fromRaw(std.math.maxInt(usize)), .{}));
+    try expectPart("b", 1, text, suffix(text, .fromRaw(2), .{}));
+    try expectPart("\u{672c}b", 3, text, suffix(text, .fromRaw(3), .{}));
+    try expectPart("e\u{301}\u{65e5}\u{672c}b", 6, text, suffix(text, .fromRaw(6), .{}));
+    try expectPart(text, 7, text, suffix(text, .fromRaw(9), .{}));
+    try expectPart("", 0, "", prefix("", .fromRaw(3), .{}));
+    try expectPart("", 0, "", suffix("", .fromRaw(3), .{}));
+    // What takes no column fits where nothing else does.
+    try expectPart("a\u{200b}", 1, "a\u{200b}b", prefix("a\u{200b}b", .fromRaw(1), .{}));
+    // Measured by code point, a family of three takes six columns and is
+    // still kept or left whole.
+    const family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
+    try expectPart(family, 2, family, prefix(family, .fromRaw(2), .{}));
+    try expectPart("", 0, family, prefix(family, .fromRaw(5), .{ .method = .codepoint }));
+    try expectPart(family, 6, family, suffix(family, .fromRaw(6), .{ .method = .codepoint }));
+}
+
+fn expectFit(want: []const u8, columns: usize, text: []const u8, field: usize, how: Fit) !void {
+    var buffer: [64]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buffer);
+    const got = try fit(&w, text, .fromRaw(field), how, .{});
+    try std.testing.expectEqualStrings(want, w.buffered());
+    try std.testing.expectEqual(columns, got.raw());
+    // The columns it says are the columns of what it wrote.
+    try std.testing.expectEqual(got, string(w.buffered(), .{}));
+}
+
+test "fitting a text in a field" {
+    try expectFit("ab   ", 5, "ab", 5, .{});
+    try expectFit("   ab", 5, "ab", 5, .{ .pad = .before });
+    try expectFit(" ab  ", 5, "ab", 5, .{ .pad = .around });
+    try expectFit("ab", 2, "ab", 5, .{ .pad = .none });
+    try expectFit("abcde", 5, "abcde", 5, .{ .mark = "\u{2026}" });
+    try expectFit("abcd\u{2026}", 5, "abcdef", 5, .{ .mark = "\u{2026}" });
+    try expectFit("\u{2026}cdef", 5, "abcdef", 5, .{ .mark = "\u{2026}", .cut = .start });
+    try expectFit("abcde", 5, "abcdef", 5, .{});
+    // The column a wide character leaves at the cut is filled, or not taken.
+    try expectFit("\u{65e5}\u{2026} ", 4, "\u{65e5}\u{672c}\u{8a9e}", 4, .{ .mark = "\u{2026}" });
+    try expectFit(" \u{2026}\u{8a9e}", 4, "\u{65e5}\u{672c}\u{8a9e}", 4, .{ .mark = "\u{2026}", .cut = .start, .pad = .before });
+    try expectFit("\u{65e5}\u{2026}", 3, "\u{65e5}\u{672c}\u{8a9e}", 4, .{ .mark = "\u{2026}", .pad = .none });
+    // A mark wider than the field is left out.
+    try expectFit("ab", 2, "abcdef", 2, .{ .mark = "..." });
+    try expectFit("...", 3, "abcdef", 3, .{ .mark = "..." });
+    try expectFit("", 0, "abcdef", 0, .{ .mark = "\u{2026}" });
+    try expectFit("   ", 3, "", 3, .{});
+}
+
+test "a field the writer has no room for is the writer's error" {
+    var buffer: [4]u8 = undefined;
+    for (0..buffer.len + 1) |len| {
+        var w: std.Io.Writer = .fixed(buffer[0..len]);
+        try std.testing.expectError(error.WriteFailed, fit(&w, "abc", .fromRaw(5), .{ .pad = .around }, .{}));
+    }
 }

@@ -256,6 +256,49 @@ test "measured by code point, a string's width is the sum of its code points'" {
     try shakedown.check(std.testing.allocator, {}, widths, .{ .cases = 2000 });
 }
 
+fn cutting(comptime options: width.Options, bytes: []const u8, room: usize) !void {
+    const columns: width.Columns = .fromRaw(room);
+    const Iterator = grapheme.Iterator(options.rules);
+    const start = width.prefix(bytes, columns, options);
+    try std.testing.expectEqual(0, start.span.start.raw());
+    try std.testing.expectEqual(start.columns, width.string(start.span.of(bytes), options));
+    try std.testing.expect(start.columns.compare(columns) != .gt);
+    // The cut is a boundary of the whole text, and one cluster more is too wide.
+    var it: Iterator = .init(bytes);
+    while (it.offset().compare(start.span.end) == .lt) _ = it.nextSpan();
+    try std.testing.expectEqual(start.span.end, it.offset());
+    if (it.next()) |g| try std.testing.expect((try start.columns.add(width.string(g, options))).compare(columns) == .gt);
+
+    const end = width.suffix(bytes, columns, options);
+    try std.testing.expectEqual(bytes.len, end.span.end.raw());
+    try std.testing.expectEqual(end.columns, width.string(end.span.of(bytes), options));
+    try std.testing.expect(end.columns.compare(columns) != .gt);
+    it = .initAt(bytes, end.span.start);
+    if (it.prev()) |g| try std.testing.expect((try end.columns.add(width.string(g, options))).compare(columns) == .gt);
+}
+
+fn cuts(_: void, case: *shakedown.Case) anyerror!void {
+    const bytes = try text(case);
+    case.note("text: {x}", .{bytes});
+    const room = gen.intRange(case.source, usize, 0, 40);
+    try cutting(.{}, bytes, room);
+    try cutting(.{ .ambiguous = .wide, .rules = .{} }, bytes, room);
+    try cutting(.{ .method = .codepoint }, bytes, room);
+    var out: std.Io.Writer.Allocating = .init(case.gpa);
+    const how: width.Fit = .{
+        .cut = gen.oneOf(case.source, width.Fit.End, &.{ .start, .end }),
+        .mark = gen.oneOf(case.source, []const u8, &.{ "", "\u{2026}", "..." }),
+        .pad = gen.oneOf(case.source, width.Fit.Pad, &.{ .none, .before, .after, .around }),
+    };
+    const got = try width.fit(&out.writer, bytes, .fromRaw(room), how, .{});
+    if (how.pad != .none) try std.testing.expectEqual(room, got.raw());
+    try std.testing.expect(got.compare(.fromRaw(room)) != .gt);
+}
+
+test "any text is cut to a width on a cluster boundary, as late as fits, from either end" {
+    try shakedown.check(std.testing.allocator, {}, cuts, .{ .cases = 2000 });
+}
+
 /// The longest prefix of `bytes` (at most the sequence its lead asks for)
 /// that some well-formed sequence begins with, found by trying every
 /// completion: the maximal subpart, by its definition.

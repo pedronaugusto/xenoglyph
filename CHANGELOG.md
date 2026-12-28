@@ -6,6 +6,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `width.prefix(text, room, options)` and `width.suffix(text, room, options)`: the longest start or end of a text that
+  fits a number of columns, in whole grapheme clusters, as a `width.Part` (its span and its columns).
+- `width.fit(w, text, columns, how, options)`: a text written in a field, cut at either end with a mark where it was
+  cut, or filled with spaces after it, before it or around it (`width.Fit`).
+
 ### Changed
 
 - Requires Zig 0.17.1 (`minimum_zig_version`).

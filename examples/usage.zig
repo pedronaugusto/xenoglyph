@@ -16,6 +16,7 @@ pub fn main() !void {
     // Terminal columns: each of the four is 2, 2, 1 and 2, and a space 1.
     std.debug.assert(xenoglyph.width.string(text, .{}).eql(.fromRaw(10)));
     // --- README:usage ---
+    try columns();
     cursor();
     words();
     properties();
@@ -26,6 +27,25 @@ pub fn main() !void {
     try collating();
     checking();
     try transform();
+}
+
+fn columns() !void {
+    // --- README:columns ---
+    const width = xenoglyph.width;
+    // What fits five columns: a wide character is not cut in half.
+    const title = "\u{65e5}\u{672c}\u{8a9e} text";
+    const part = width.prefix(title, .fromRaw(5), .{});
+    std.debug.assert(std.mem.eql(u8, part.span.of(title), "\u{65e5}\u{672c}"));
+    std.debug.assert(part.columns.eql(.fromRaw(4)));
+    // A field of eight: cut with a mark, or filled with spaces.
+    var out: [64]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&out);
+    _ = try width.fit(&w, title, .fromRaw(8), .{ .mark = "\u{2026}" }, .{});
+    std.debug.assert(std.mem.eql(u8, w.buffered(), "\u{65e5}\u{672c}\u{8a9e} \u{2026}"));
+    w = .fixed(&out);
+    _ = try width.fit(&w, "12.50", .fromRaw(8), .{ .pad = .before }, .{});
+    std.debug.assert(std.mem.eql(u8, w.buffered(), "   12.50"));
+    // --- README:columns ---
 }
 
 fn cursor() void {

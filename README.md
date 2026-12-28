@@ -55,6 +55,29 @@ std.debug.assert(xenoglyph.width.string(text, .{}).eql(.fromRaw(10)));
 ```
 <!-- END GENERATED -->
 
+Text cut to a width, and written in a field of one:
+
+<!-- BEGIN GENERATED zig build docs -- columns -->
+```zig
+const xenoglyph = @import("xenoglyph");
+
+const width = xenoglyph.width;
+// What fits five columns: a wide character is not cut in half.
+const title = "\u{65e5}\u{672c}\u{8a9e} text";
+const part = width.prefix(title, .fromRaw(5), .{});
+std.debug.assert(std.mem.eql(u8, part.span.of(title), "\u{65e5}\u{672c}"));
+std.debug.assert(part.columns.eql(.fromRaw(4)));
+// A field of eight: cut with a mark, or filled with spaces.
+var out: [64]u8 = undefined;
+var w: std.Io.Writer = .fixed(&out);
+_ = try width.fit(&w, title, .fromRaw(8), .{ .mark = "\u{2026}" }, .{});
+std.debug.assert(std.mem.eql(u8, w.buffered(), "\u{65e5}\u{672c}\u{8a9e} \u{2026}"));
+w = .fixed(&out);
+_ = try width.fit(&w, "12.50", .fromRaw(8), .{ .pad = .before }, .{});
+std.debug.assert(std.mem.eql(u8, w.buffered(), "   12.50"));
+```
+<!-- END GENERATED -->
+
 A cursor steps a cluster at a time either way, from any boundary:
 
 <!-- BEGIN GENERATED zig build docs -- cursor -->
@@ -637,6 +660,14 @@ terminal that measures by code point (`wcwidth`) does. Two-em and three-em
 dashes are 1, as East_Asian_Width has them; xenoglyph adds no exception to the
 rules above beyond the soft hyphen.
 
+`width.prefix` and `width.suffix` give the longest start or end of a text that
+fits a number of columns, as a span and the columns it takes, reading no further
+than the first cluster that does not fit. By either method a cluster is kept or
+left whole. `width.fit` writes a text in a field: cut at the end or the start,
+with a mark (`…`) where it was cut, and filled with spaces after it, before it
+or around it. A wide character with one column left at the cut is left out and
+a space fills its place, so a filled field is exactly as wide as asked.
+
 ### Tables
 
 `tools/generate.zig` reads the UCD files in `ucd/` and writes the tables in
@@ -710,6 +741,8 @@ that writes takes its `*std.Io.Writer` first.
 | `width.string(text, options)` | A string's terminal columns, as `Columns` |
 | `width.cluster(bytes, options)` | One cluster's columns, 0 to 2 |
 | `width.codepoint(cp, options)` | One code point's columns, 0 to 2 |
+| `width.prefix(text, room, options)`, `width.suffix(text, room, options)` | The longest start or end that fits `room` columns, in whole clusters, and its columns |
+| `width.fit(writer, text, columns, how, options)` | Writes a text in a field of `columns`: cut at either end, with a mark, or filled with spaces |
 | `word.boundaryAfter(text, start)`, `sentence.boundaryAfter(text, start)` | Where the segment that starts at a boundary ends; the end of the text at its end |
 | `generalCategory`, `script`, `scriptExtensions`, `eastAsianWidth` | General_Category, Script, Script_Extensions (sorted), East_Asian_Width |
 | `graphemeBreak`, `indicConjunctBreak`, `wordBreak`, `sentenceBreak`, `lineBreak` | The break classes of UAX #29 and UAX #14 |
@@ -916,7 +949,8 @@ order finds; clusters read backward, from every byte offset and by `prev`, and
 forward from any boundary, are the ones read from the start, on that text and on
 text dense in the runs the backward rules read context from; segments cover the
 text and fall on code point boundaries; a string's width is the sum of its
-clusters'; and decoding agrees with std on well-formed UTF-8 and takes the
+clusters'; cut to any width from either end it keeps as many clusters as fit;
+and decoding agrees with std on well-formed UTF-8 and takes the
 maximal subpart, by its definition, of everything else. Normal forms of generated
 text with runs of up to a hundred marks are what a plain allocating
 implementation gives; folding, lowercasing and uppercasing are idempotent in
