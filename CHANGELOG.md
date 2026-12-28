@@ -21,7 +21,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - `case.Language.dutch`, which titlecases an initial `ij` as one letter (`IJsland`), and `case.Language.armenian`, which
-  uppercases `և` to `ԵՎ`, as CLDR has them.
+  uppercases `և` to `ԵՎ`, as CLDR and ICU have them.
 - `guess.encoding(bytes, options)` guesses the encoding of bytes that nothing names it for, with what the guess rests on
   (`guess.Basis`: a byte order mark, UTF-16's zero bytes, ISO-2022-JP's escapes, ASCII, valid UTF-8, or how the bytes
   read in each of `Options.candidates`) and how well they read.

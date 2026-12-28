@@ -3,7 +3,7 @@
 //! mappings included (`ß` uppercases to `SS`), with the contexts of
 //! SpecialCasing.txt: Final_Sigma always, and the Lithuanian and Turkic
 //! (Turkish, Azerbaijani) tailorings when `Options.language` asks for them,
-//! as it does CLDR's Dutch and Armenian ones.
+//! as it does the Dutch and Armenian ones of CLDR and ICU.
 //!
 //! Nothing here allocates. `Iterator` yields the mapped code points;
 //! `write` writes them as UTF-8; the simple mappings are one lookup each;
@@ -17,6 +17,7 @@ const utf8 = @import("utf8.zig");
 const normalize = @import("normalize.zig");
 const canonical = @import("canonical.zig");
 const word = @import("word.zig");
+const properties = @import("properties.zig");
 
 const tables = data.casing;
 
@@ -31,8 +32,8 @@ pub const Mapping = enum {
     fold,
 };
 
-/// The language tailorings of SpecialCasing.txt, and those CLDR has beside
-/// them for Dutch and Armenian.
+/// The language tailorings of SpecialCasing.txt, and two that CLDR and ICU
+/// have beside them, for Dutch and Armenian.
 pub const Language = enum {
     none,
     /// Turkish and Azerbaijani: dotted and dotless i (`I` lowercases to `ı`,
@@ -42,10 +43,12 @@ pub const Language = enum {
     /// accent, and removed in uppercase.
     lithuanian,
     /// Dutch: `ij` at the start of a word is one letter in titlecase, `IJ`
-    /// (`IJsland`), and so with an acute on both, `ÍJ́`.
+    /// (`IJsland`), as CLDR's transform nl-Title has it, and so with an acute
+    /// on both, `ÍJ́`, as ICU has it beside that.
     dutch,
     /// Armenian: `և` uppercases to `ԵՎ` and titlecases to `Եվ`, as Armenia
-    /// writes it, where Unicode's own mapping has `ԵՒ`.
+    /// writes it and ICU maps it for `hy`, where SpecialCasing.txt has `ԵՒ`
+    /// and `Եւ` for every language.
     armenian,
 };
 
@@ -215,7 +218,8 @@ fn beforeDot(bytes: []const u8, from: usize) bool {
 }
 
 /// Where the j of a Dutch `ij` starts, whose i is `cp` and ends at `from`, or
-/// null: an acute is on both letters or on neither, and no other mark on the j.
+/// null: an acute is on both letters or on neither, and no other mark on the j,
+/// a mark being what the word rules attach to a letter (Word_Break Extend).
 fn dutchJ(bytes: []const u8, cp: u21, from: usize) ?usize {
     const acute = 0x301;
     var it: utf8.Iterator = .{ .bytes = bytes, .index = from };
@@ -233,7 +237,7 @@ fn dutchJ(bytes: []const u8, cp: u21, from: usize) ?usize {
     }
     if (next != 'j' and next != 'J') return null;
     if (accented and it.next() != acute) return null;
-    if (it.next()) |after| if (normalize.combiningClass(after) != 0) return null;
+    if (it.next()) |after| if (properties.wordBreak(after) == .extend) return null;
     return at;
 }
 
@@ -595,6 +599,9 @@ test "Dutch ij and Armenian ew" {
     try expectMapped(.title, "i\u{301}j\u{301}s", "I\u{301}J\u{301}s", nl);
     try expectMapped(.title, "\u{ed}js", "\u{cd}js", nl);
     try expectMapped(.title, "ij\u{301}s", "Ij\u{301}s", nl);
+    // Nor another mark on the j, one of combining class 0 too.
+    try expectMapped(.title, "ij\u{308}s", "Ij\u{308}s", nl);
+    try expectMapped(.title, "ij\u{20dd}s", "Ij\u{20dd}s", nl);
     try expectMapped(.title, "ij", "IJ", nl);
     try expectMapped(.title, "i", "I", nl);
     // The other mappings are the root's.

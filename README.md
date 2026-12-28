@@ -746,8 +746,8 @@ Final_Sigma context always, and SpecialCasing.txt's Lithuanian and Turkic
 tailorings when `Options.language` names them. Titlecase maps the first cased
 letter of each UAX #29 word to titlecase and everything else to lowercase; a
 dot above that letter is mapped with it, removed after a Lithuanian `i` and kept
-after a Turkic `I`, which is `İ` decomposed. Two of CLDR's tailorings that
-SpecialCasing.txt lacks are there too: `.dutch` titlecases an initial `ij` as one
+after a Turkic `I`, which is `İ` decomposed. Two tailorings that
+SpecialCasing.txt lacks are there as CLDR and ICU have them: `.dutch` titlecases an initial `ij` as one
 letter (`IJsland`), and `.armenian` uppercases `և` to `ԵՎ`.
 `case.equal` is a caseless match of chapter 3.13: `.default` (D144) is
 equality after full folding; `.canonical` (D145) folds between NFDs,
