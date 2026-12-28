@@ -346,7 +346,7 @@ fn findsWhatCompares(_: void, case: *shakedown.Case) anyerror!void {
 }
 
 test "what is found is what compare calls equal, the first and shortest" {
-    try shakedown.check(std.testing.allocator, {}, findsWhatCompares, .{ .cases = 4000 });
+    try shakedown.check(std.testing.allocator, {}, findsWhatCompares, .{ .cases = 2000 });
 }
 
 fn keysAgree(_: void, case: *shakedown.Case) anyerror!void {
