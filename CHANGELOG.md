@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-29
+
 ### Breaking
 
 - `case.Language` has two members more, `case.Language.dutch` and `case.Language.armenian`, for a `switch` over it.
@@ -49,6 +51,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - Requires Zig 0.17.1 (`minimum_zig_version`).
+- Pins aegis 0.7.0.
 
 ## [0.7.0] - 2026-12-25
 
