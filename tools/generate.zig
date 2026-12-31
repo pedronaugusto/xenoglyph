@@ -543,7 +543,7 @@ pub fn numbers(w: *std.Io.Writer, values: anytype) !void {
     var column: usize = 0;
     for (values) |v| {
         var buffer: [48]u8 = undefined;
-        const text = std.mem.print(&buffer, "{d},", .{v}) catch unreachable; // glint-ignore: Z026 -- a u128 and a comma fit 48 bytes
+        const text = try std.mem.print(&buffer, "{d},", .{v});
         if (column == 0) {
             try w.writeAll("   ");
             column = 3;

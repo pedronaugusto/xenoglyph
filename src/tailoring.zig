@@ -195,8 +195,7 @@ pub const max_imports = 8;
 /// the buffers, and sorting the sequences once.
 pub fn parse(rules: []const u8, imports: []const Import, buffers: Buffers, failed: ?*domains.Bytes) ParseError!Tailoring {
     var names: Builder = .{ .rules = rules, .imports = imports, .buffers = buffers, .reading = .sequences };
-    // glint-ignore: Z026 -- the second reading comes to the same error, or to one before it, and gives it
-    names.read() catch {};
+    const noted = names.read();
     names.arrange();
     for (buffers.families) |*f| f.bucket = 0;
     var b: Builder = .{ .rules = rules, .imports = imports, .buffers = buffers, .reading = .weights, .result = names.result };
@@ -204,6 +203,11 @@ pub fn parse(rules: []const u8, imports: []const Import, buffers: Buffers, faile
         at.* = .fromRaw(b.at);
     };
     try b.read();
+    // An error of the first reading has come again in the second, or one before it has.
+    noted catch |err| {
+        b.at = names.at;
+        return err;
+    };
     try b.join();
     b.finish();
     return b.result;
