@@ -27,6 +27,10 @@ pub const Core = classes.Core;
 pub const Script = script_data.Script;
 pub const BidiClass = classes.BidiClass;
 pub const JoiningType = classes.JoiningType;
+pub const NumericType = classes.NumericType;
+pub const VerticalOrientation = classes.VerticalOrientation;
+pub const Block = data.block.Block;
+pub const Age = data.age.Age;
 
 /// The largest code point.
 pub const max_code_point: u21 = 0x10ffff;
@@ -89,6 +93,18 @@ pub fn sentenceBreakRanges(v: SentenceBreak) []const Range {
     return data.ranges.sentence_break[@backingInt(v)];
 }
 
+/// The first and the last code point of a block, assigned or not; null for `no_block`.
+pub fn blockRange(b: Block) ?Range {
+    return if (b == .no_block) null else data.block.ranges[@backingInt(b) - 1];
+}
+
+/// Every code point whose Age is `a`, as sorted ranges: those the version added. A regular
+/// expression's `\p{Age=3.2}` is every code point assigned by then (UTS #18), so the ranges of
+/// each age that `isIn` it.
+pub fn ageRanges(a: Age) []const Range {
+    return data.age.ranges[@backingInt(a)];
+}
+
 /// Every White_Space code point (PropList.txt), as sorted ranges.
 pub fn whiteSpaceRanges() []const Range {
     return binaryRanges(.white_space);
@@ -115,7 +131,8 @@ pub const Property = union(enum) {
 };
 
 /// The property `name` names (General_Category, Script, Script_Extensions, the three break
-/// properties or a binary one), by PropertyAliases.txt; null for any other name.
+/// properties or a binary one), by PropertyAliases.txt; null for any other name, Block's and Age's
+/// among them, whose values `blockNamed` and `ageNamed` find.
 pub fn propertyNamed(name: []const u8, match: NameMatch) ?Property {
     if (named(&data.ranges.property_names, name, match)) |i| return switch (i) {
         0 => .general_category,
@@ -155,6 +172,16 @@ pub fn sentenceBreakNamed(name: []const u8, match: NameMatch) ?SentenceBreak {
     return entry(SentenceBreak, named(&data.ranges.sentence_break_names, name, match) orelse return null);
 }
 
+/// The block `name` names, by PropertyValueAliases.txt (`Basic_Latin`, `ASCII`).
+pub fn blockNamed(name: []const u8, match: NameMatch) ?Block {
+    return entry(Block, named(&data.ranges.block_names, name, match) orelse return null);
+}
+
+/// The age `name` names, by PropertyValueAliases.txt (`3.2`, `V3_2`, `Unassigned`).
+pub fn ageNamed(name: []const u8, match: NameMatch) ?Age {
+    return entry(Age, named(&data.ranges.age_names, name, match) orelse return null);
+}
+
 /// A General_Category value, or one of its groups.
 pub const GeneralCategoryValue = union(enum) {
     category: GeneralCategory,
@@ -170,7 +197,7 @@ pub fn generalCategoryNamed(name: []const u8, match: NameMatch) ?GeneralCategory
 
 /// What `name` names in `table`. Loosely, a name that names nothing is tried again without an
 /// `is` before it.
-fn named(table: []const data.ranges.Alias, name: []const u8, match: NameMatch) ?u8 {
+fn named(table: []const data.ranges.Alias, name: []const u8, match: NameMatch) ?u16 {
     switch (match) {
         .exact => for (table) |alias| if (std.mem.eql(u8, alias.name, name)) return alias.value,
         .loose => {
@@ -293,6 +320,57 @@ pub fn joiningType(cp: u21) JoiningType {
     if (cp > max_code_point) return .non_joining;
     const r: classes.Idna = @bitCast(data.idna.records[data.idna.table.get(cp)]);
     return r.joining;
+}
+
+/// Numeric_Type.
+pub fn numericType(cp: u21) NumericType {
+    return numeric(cp).type;
+}
+
+/// A Numeric_Value: a whole number, or a fraction in its lowest terms.
+pub const NumericValue = struct {
+    numerator: i64,
+    denominator: u16 = 1,
+
+    /// The value where it is whole.
+    pub fn whole(v: NumericValue) ?i64 {
+        return if (v.denominator == 1) v.numerator else null;
+    }
+
+    /// The nearest `f64`: every value there is lies within its exact range, or is a fraction.
+    pub fn float(v: NumericValue) f64 {
+        return @as(f64, @floatFromInt(v.numerator)) / @as(f64, @floatFromInt(v.denominator));
+    }
+};
+
+/// Numeric_Value: what number a character is, a digit, a fraction, a Roman numeral or an
+/// ideograph; null for one that is none.
+pub fn numericValue(cp: u21) ?NumericValue {
+    const n = numeric(cp);
+    return if (n.type == .none) null else .{ .numerator = n.numerator, .denominator = n.denominator };
+}
+
+fn numeric(cp: u21) classes.Numeric {
+    if (cp > max_code_point) return .{};
+    return @bitCast(data.numeric.records[data.numeric.table.get(cp)]);
+}
+
+/// Block: the named range the code charts put a code point in, assigned or not.
+pub fn block(cp: u21) Block {
+    if (cp > max_code_point) return .no_block;
+    return entry(Block, data.block.table.get(cp));
+}
+
+/// Age: the version of Unicode that first assigned a code point.
+pub fn age(cp: u21) Age {
+    if (cp > max_code_point) return .unassigned;
+    return entry(Age, data.age.table.get(cp));
+}
+
+/// Vertical_Orientation (UAX #50): whether a character stands upright or turned in vertical text.
+pub fn verticalOrientation(cp: u21) VerticalOrientation {
+    if (cp > max_code_point) return .rotated;
+    return entry(VerticalOrientation, data.vertical_orientation.table.get(cp));
 }
 
 const every_script = std.enums.values(Script);
@@ -434,6 +512,37 @@ test "the break properties and their values are found by the UCD's names" {
     try std.testing.expect(holds(wordBreakRanges(.hebrew_letter), 0x5d0));
 }
 
+test "blocks and ages have ranges, names and versions" {
+    try std.testing.expectEqual(Block.basic_latin, blockNamed("ASCII", .exact).?);
+    try std.testing.expectEqual(Block.latin_1_supplement, blockNamed("latin 1 supplement", .loose).?);
+    try std.testing.expectEqual(@as(?Block, null), blockNamed("Klingon", .loose));
+    try std.testing.expectEqual(Range{ 0x80, 0xff }, blockRange(.latin_1_supplement).?);
+    try std.testing.expectEqual(@as(?Range, null), blockRange(.no_block));
+    try std.testing.expectEqual(Age.v3_2, ageNamed("3.2", .exact).?);
+    try std.testing.expectEqual(Age.v3_2, ageNamed("V3_2", .exact).?);
+    try std.testing.expectEqual([2]u8{ 15, 1 }, Age.v15_1.version().?);
+    try std.testing.expectEqual(@as(?[2]u8, null), Age.unassigned.version());
+    try std.testing.expect(Age.v1_1.isIn(.v3_2) and Age.v3_2.isIn(.v3_2));
+    try std.testing.expect(!Age.v4_0.isIn(.v3_2) and !Age.unassigned.isIn(.v18_0));
+    for (std.enums.values(Age)) |a| {
+        try expectRangesOf(ageRanges(a), a, struct {
+            fn want(v: Age, cp: u21) bool {
+                return age(cp) == v;
+            }
+        }.want);
+    }
+}
+
+test "a numeric value is a whole number or a fraction" {
+    try std.testing.expectEqual(7, numericValue('7').?.whole().?);
+    try std.testing.expectEqual(NumericValue{ .numerator = 1, .denominator = 2 }, numericValue(0xbd).?);
+    try std.testing.expectEqual(@as(?i64, null), numericValue(0xbd).?.whole());
+    try std.testing.expectEqual(0.5, numericValue(0xbd).?.float());
+    try std.testing.expectEqual(-0.5, numericValue(0xf33).?.float());
+    try std.testing.expectEqual(5000, numericValue(0x2181).?.whole().?);
+    try std.testing.expectEqual(@as(?NumericValue, null), numericValue('a'));
+}
+
 test "properties and values are found by every name the UCD gives them, exactly or loosely" {
     try std.testing.expectEqual(Property.general_category, propertyNamed("gc", .exact).?);
     try std.testing.expectEqual(Property.script_extensions, propertyNamed("Script_Extensions", .exact).?);
@@ -470,7 +579,8 @@ test "every name in the tables finds what it names, exactly and loosely: none sh
     const tables = .{
         &data.ranges.property_names,         &data.ranges.binary_names,
         &data.ranges.general_category_names, &data.ranges.general_category_group_names,
-        &data.ranges.script_names,
+        &data.ranges.script_names,           &data.ranges.block_names,
+        &data.ranges.age_names,
     };
     inline for (tables) |table| for (table) |alias| {
         try std.testing.expectEqual(alias.value, named(table, alias.name, .exact).?);
@@ -478,7 +588,7 @@ test "every name in the tables finds what it names, exactly and loosely: none sh
     };
     // A value's name and a group's never meet loosely either: `generalCategoryNamed` tries values first.
     for (data.ranges.general_category_group_names) |alias| {
-        try std.testing.expectEqual(@as(?u8, null), named(&data.ranges.general_category_names, alias.name, .loose));
+        try std.testing.expectEqual(@as(?u16, null), named(&data.ranges.general_category_names, alias.name, .loose));
     }
 }
 

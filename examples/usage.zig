@@ -119,6 +119,13 @@ fn properties() void {
     std.debug.assert(xenoglyph.lineBreak(' ') == .space);
     // Code points shared by scripts list them all.
     std.debug.assert(xenoglyph.scriptExtensions(0x0964).len > 1);
+    std.debug.assert(xenoglyph.numericValue(0xbd).?.float() == 0.5);
+    std.debug.assert(xenoglyph.block(0x3b1) == .greek_and_coptic);
+    std.debug.assert(xenoglyph.age(0x20ac).isIn(.v2_1));
+    // Names go both ways.
+    var buffer: xenoglyph.names.Buffer = undefined;
+    std.debug.assert(std.mem.eql(u8, xenoglyph.names.of(0x20ac, &buffer).?, "EURO SIGN"));
+    std.debug.assert(xenoglyph.names.find("euro sign", .loose) == 0x20ac);
     // --- README:properties ---
 }
 

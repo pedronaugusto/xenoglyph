@@ -6,6 +6,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Character names both ways: `names.of(cp, buffer)` gives a code point's name, `names.find(name, match)` the code point
+  of a name or an alias, exactly or loosely (UAX #44's LM2), and `names.aliases(cp)` its other names with what each is
+  for (`names.Kind`).
+- `numericType(cp)` and `numericValue(cp)`: Numeric_Type, and Numeric_Value as a `NumericValue`, a whole number or a
+  fraction.
+- `block(cp)`, with `properties.blockRange(b)` and `properties.blockNamed(name, match)`.
+- `age(cp)`: the version that first assigned a code point, with `Age.isIn`, `Age.version`, `properties.ageRanges(a)` and
+  `properties.ageNamed(name, match)`.
+- `verticalOrientation(cp)`: Vertical_Orientation (UAX #50).
+
 ## [0.8.0] - 2026-12-29
 
 ### Breaking

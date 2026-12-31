@@ -128,6 +128,39 @@ test "Line_Break of every code point" {
     try expectEnumFile(properties.LineBreak, ucd.line_break, "lb", .unknown, properties.lineBreak);
 }
 
+test "Numeric_Type and Numeric_Value of every code point" {
+    try expectEnumFile(properties.NumericType, ucd.numeric_type, "nt", .none, properties.numericType);
+    const want = try gpa.alloc(?properties.NumericValue, all);
+    defer gpa.free(want);
+    @memset(want, null);
+    var it = lines(ucd.numeric_values);
+    while (it.next()) |raw| {
+        const l = try parseLine(raw) orelse continue;
+        // The value is the last field, a whole number or a fraction.
+        const data = raw[0..std.mem.findScalar(u8, raw, '#').?];
+        const value = std.mem.trim(u8, data[std.mem.findScalarLast(u8, data, ';').? + 1 ..], " ");
+        var parts = std.mem.splitScalar(u8, value, '/');
+        const numerator = try std.fmt.parseInt(i64, parts.next().?, 10);
+        const denominator = if (parts.next()) |d| try std.fmt.parseInt(u16, d, 10) else 1;
+        @memset(want[l.first .. @as(usize, l.last) + 1], .{ .numerator = numerator, .denominator = denominator });
+        // The file gives the value rounded to a decimal too.
+        try std.testing.expectApproxEqRel(try std.fmt.parseFloat(f64, l.value), properties.numericValue(l.first).?.float(), 1e-6);
+    }
+    for (want, 0..) |w, cp| try std.testing.expectEqual(w, properties.numericValue(@intCast(cp)));
+}
+
+test "Block of every code point" {
+    try expectEnumFile(properties.Block, ucd.blocks, "blk", .no_block, properties.block);
+}
+
+test "Age of every code point" {
+    try expectEnumFile(properties.Age, ucd.derived_age, "age", .unassigned, properties.age);
+}
+
+test "Vertical_Orientation of every code point" {
+    try expectEnumFile(properties.VerticalOrientation, ucd.vertical_orientation, "vo", .rotated, properties.verticalOrientation);
+}
+
 test "Script of every code point" {
     try expectEnumFile(properties.Script, ucd.scripts, "sc", .unknown, properties.script);
 }
@@ -266,5 +299,10 @@ test "values past U+10FFFF get the defaults" {
         try std.testing.expectEqual(1, properties.scriptExtensions(cp).len);
         try std.testing.expectEqual(properties.Emoji{}, properties.emoji(cp));
         try std.testing.expectEqual(1, width.codepoint(cp, .{}).raw());
+        try std.testing.expectEqual(.none, properties.numericType(cp));
+        try std.testing.expectEqual(null, properties.numericValue(cp));
+        try std.testing.expectEqual(.no_block, properties.block(cp));
+        try std.testing.expectEqual(.unassigned, properties.age(cp));
+        try std.testing.expectEqual(.rotated, properties.verticalOrientation(cp));
     }
 }

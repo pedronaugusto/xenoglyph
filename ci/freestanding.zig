@@ -304,6 +304,21 @@ export fn xenoglyphSecurity(a: [*]const u8, a_len: usize, b: [*]const u8, b_len:
     return confusable * 1000 + @as(isize, @as(u8, @bitCast(failed))) * 10 + @as(isize, @backingInt(level));
 }
 
+/// A code point's name found again, and its numeric value, block, age and orientation.
+export fn xenoglyphCharacter(cp: u32, out: *xenoglyph.names.Buffer) isize {
+    const c: u21 = @truncate(cp);
+    var n: isize = @backingInt(xenoglyph.block(c));
+    n += @backingInt(xenoglyph.age(c));
+    n += @backingInt(xenoglyph.verticalOrientation(c));
+    n += @backingInt(xenoglyph.numericType(c));
+    if (xenoglyph.numericValue(c)) |v| n += v.denominator;
+    if (xenoglyph.properties.blockRange(xenoglyph.block(c))) |range| n += range[1] - range[0];
+    n += @intCast(xenoglyph.properties.ageRanges(xenoglyph.age(c)).len);
+    n += @intCast(xenoglyph.names.aliases(c).len);
+    const name = xenoglyph.names.of(c, out) orelse return -1;
+    return if (xenoglyph.names.find(name, .loose) == c) n else -2;
+}
+
 export fn xenoglyphSkeleton(text: [*]const u8, len: usize, levels: [*]xenoglyph.bidi.Level, scratch: [*]xenoglyph.bidi.Scratch, runs: [*]xenoglyph.bidi.Run, out: [*]u8, out_len: usize) isize {
     const security = xenoglyph.security;
     const bytes = text[0..len];

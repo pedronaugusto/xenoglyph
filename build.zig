@@ -34,6 +34,7 @@ pub fn dev(b: *std.Build, tools: type) void {
             .optimize = .safe,
             .imports = &.{
                 .{ .name = "classes", .module = b.createModule(.{ .root_source_file = p.path("src/classes.zig") }) },
+                .{ .name = "naming", .module = b.createModule(.{ .root_source_file = p.path("src/naming.zig") }) },
                 .{ .name = "aegis", .module = p.dependency("aegis", .{ .target = host, .optimize = .safe }).module("aegis") },
             },
         }),

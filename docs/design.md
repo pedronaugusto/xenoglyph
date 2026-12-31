@@ -209,6 +209,21 @@ code point (U+0345).
 Casing by language is in code, as SpecialCasing.txt's few conditions are. Dutch (`ij` capitalized as one letter) and
 Armenian (`և` as `ԵՎ`) are not in that file; they are CLDR's, two mappings that a table would not make shorter.
 
+## Names
+
+A name is its words: every distinct word once, sorted by length so that a word's number says where its text is, and a
+name as its words' numbers, 206 of them in one byte and the rest in two. Sixteen names share an offset. That is a
+third of the text and needs no decompressor: joining the words is all there is to do.
+
+- What the standard's rules name (Hangul syllables, NR1; numbered ideographs, NR2) is made by the rules, not stored.
+- `find` hashes the name as LM2 folds it, so exact and loose searches share one table of buckets, and reads the names of
+  one bucket. `src/naming.zig` holds the folding and the hash, and the generator reads the same file; it fails if two code
+  points' names or aliases fold to one.
+- Corrected names are aliases. `of` gives the name the standard fixed, `BRAKCET` included.
+- Numeric values are a whole number or a fraction, not a float: a third is a third, and 10^16 is exact.
+- Age's ranges are what each version added. `\p{Age=3.2}` in a regular expression is all that was there by then, which the
+  caller unites by `Age.isIn`; ranges of every version in full would be most of the code space thirty times.
+
 ## Scope
 
 The README's Scope lists what xenoglyph leaves out: the languages' own data (collation rules among it), dictionary

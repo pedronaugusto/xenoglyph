@@ -22,6 +22,8 @@ const bidi = @import("bidi.zig");
 const collation = @import("collation.zig");
 const encoding = @import("encoding.zig");
 const security = @import("security.zig");
+const characters = @import("characters.zig");
+const character_names = @import("names.zig");
 
 const Allocator = std.mem.Allocator;
 pub const code_points = 0x110000;
@@ -121,6 +123,11 @@ fn generate(gpa: Allocator, ucd: Ucd) ![]const File {
     try files.append(gpa, .{ .name = "encoding.zig", .bytes = try encoding.encodingFile(gpa, ucd) });
     try files.append(gpa, .{ .name = "collation.zig", .bytes = try collation.collationFile(gpa, ucd, ud) });
     try files.append(gpa, .{ .name = "security.zig", .bytes = try security.securityFile(gpa, ucd) });
+    try files.append(gpa, .{ .name = "numeric.zig", .bytes = try characters.numericFile(gpa, ucd, aliases) });
+    try files.append(gpa, .{ .name = "block.zig", .bytes = try characters.blockFile(gpa, ucd) });
+    try files.append(gpa, .{ .name = "age.zig", .bytes = try characters.ageFile(gpa, ucd) });
+    try files.append(gpa, .{ .name = "vertical_orientation.zig", .bytes = try characters.verticalFile(gpa, ucd, aliases) });
+    try files.append(gpa, .{ .name = "names.zig", .bytes = try character_names.namesFile(gpa, ucd) });
     try files.append(gpa, .{ .name = "ranges.zig", .bytes = try rangesFile(gpa, ucd, p, aliases) });
     for (files.items) |*file| file.bytes = try formatted(gpa, file.name, file.bytes);
     return files.toOwnedSlice(gpa);
@@ -197,7 +204,7 @@ pub fn trim(s: []const u8) []const u8 {
 
 /// A property value name as UAX #44 LM3 compares them: lower case, with no
 /// spaces, hyphens or underscores.
-fn loose(gpa: Allocator, name: []const u8) ![]const u8 {
+pub fn loose(gpa: Allocator, name: []const u8) ![]const u8 {
     var out: std.ArrayList(u8) = .empty;
     for (name) |c| switch (c) {
         ' ', '-', '_' => {},
@@ -576,7 +583,7 @@ fn plainHeader(w: *std.Io.Writer, what: []const u8, sources: []const u8) !void {
     , .{ what, version, sources });
 }
 
-fn enumFile(gpa: Allocator, what: []const u8, source: []const u8, values: anytype) ![]const u8 {
+pub fn enumFile(gpa: Allocator, what: []const u8, source: []const u8, values: anytype) ![]const u8 {
     const raw = try gpa.alloc(u32, code_points);
     for (values, raw) |v, *r| r.* = @backingInt(v);
     var out: std.Io.Writer.Allocating = .init(gpa);
@@ -736,7 +743,7 @@ fn scriptFile(gpa: Allocator, p: Properties, aliases: Aliases) ![]const u8 {
 // whole set (a regular expression's class), where the tries answer one code point.
 
 /// The code points `in` holds, as sorted ranges, written as a Zig slice of `[2]u21`.
-fn writeRanges(w: *std.Io.Writer, in: []const bool) !void {
+pub fn writeRanges(w: *std.Io.Writer, in: []const bool) !void {
     try w.writeAll("&.{");
     var cp: usize = 0;
     var any = false;
@@ -910,7 +917,7 @@ fn writeBinary(gpa: Allocator, ucd: Ucd, w: *std.Io.Writer) ![]const []const u8 
 }
 
 /// A data line's fields, trimmed, its comment gone; null for a line with none.
-fn aliasFields(gpa: Allocator, raw: []const u8) !?[]const []const u8 {
+pub fn aliasFields(gpa: Allocator, raw: []const u8) !?[]const []const u8 {
     const data = trim(if (std.mem.findScalar(u8, raw, '#')) |hash| raw[0..hash] else raw);
     if (data.len == 0) return null;
     var out: std.ArrayList([]const u8) = .empty;
@@ -959,6 +966,10 @@ fn writeNames(gpa: Allocator, ucd: Ucd, w: *std.Io.Writer, aliases: Aliases, bin
     var grapheme_breaks: std.Io.Writer.Allocating = .init(gpa);
     var word_breaks: std.Io.Writer.Allocating = .init(gpa);
     var sentence_breaks: std.Io.Writer.Allocating = .init(gpa);
+    var block_names: std.Io.Writer.Allocating = .init(gpa);
+    var age_names: std.Io.Writer.Allocating = .init(gpa);
+    const blocks = (try characters.Blocks.read(gpa, ucd)).names;
+    const ages = try characters.ageNames(gpa, ucd);
     lines = std.mem.splitScalar(u8, try ucd.read("PropertyValueAliases.txt"), '\n');
     while (lines.next()) |raw| {
         const fields = try aliasFields(gpa, raw) orelse continue;
@@ -973,6 +984,10 @@ fn writeNames(gpa: Allocator, ucd: Ucd, w: *std.Io.Writer, aliases: Aliases, bin
             .{ &word_breaks.writer, try breakIndex(gpa, classes.WordBreak, fields[2]) orelse continue }
         else if (std.mem.eql(u8, fields[0], "SB"))
             .{ &sentence_breaks.writer, try breakIndex(gpa, classes.SentenceBreak, fields[2]) orelse continue }
+        else if (std.mem.eql(u8, fields[0], "blk"))
+            .{ &block_names.writer, try indexOf(blocks, fields[2]) }
+        else if (std.mem.eql(u8, fields[0], "age"))
+            .{ &age_names.writer, try indexOf(ages, fields[2]) }
         else
             continue;
         for (fields[1..]) |name| try into.print("    .{{ .name = \"{s}\", .value = {d} }},\n", .{ name, value });
@@ -980,7 +995,7 @@ fn writeNames(gpa: Allocator, ucd: Ucd, w: *std.Io.Writer, aliases: Aliases, bin
     try w.print(
         \\
         \\/// A name or alias as the UCD writes it, and the index of what it names.
-        \\pub const Alias = struct {{ name: []const u8, value: u8 }};
+        \\pub const Alias = struct {{ name: []const u8, value: u16 }};
         \\
         \\/// General_Category, Script, Script_Extensions, Grapheme_Cluster_Break, Word_Break and
         \\/// Sentence_Break (0 to 5), by PropertyAliases.txt.
@@ -1015,7 +1030,22 @@ fn writeNames(gpa: Allocator, ucd: Ucd, w: *std.Io.Writer, aliases: Aliases, bin
         \\pub const sentence_break_names = [_]Alias{{
         \\{s}}};
         \\
-    , .{ properties.written(), binaries.written(), categories.written(), groups.written(), scripts.written(), grapheme_breaks.written(), word_breaks.written(), sentence_breaks.written() });
+        \\/// The blocks, indexed by `Block`.
+        \\pub const block_names = [_]Alias{{
+        \\{s}}};
+        \\
+        \\/// The ages, indexed by `Age`.
+        \\pub const age_names = [_]Alias{{
+        \\{s}}};
+        \\
+    , .{ properties.written(), binaries.written(), categories.written(), groups.written(), scripts.written(), grapheme_breaks.written(), word_breaks.written(), sentence_breaks.written(), block_names.written(), age_names.written() });
+}
+
+/// Where `name` stands in `list`.
+fn indexOf(list: []const []const u8, name: []const u8) !usize {
+    return for (list, 0..) |known, i| {
+        if (std.mem.eql(u8, known, name)) break i;
+    } else error.UnknownValue;
 }
 
 /// The General_Category value or group whose long name is `long`, and the table it goes in.

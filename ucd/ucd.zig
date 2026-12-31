@@ -31,6 +31,13 @@ pub const idna_test = @embedFile("idna/IdnaTestV2.txt");
 pub const iana_idna_properties = @embedFile("iana/idna-tables-properties-12.0.0.csv");
 /// JSON-Schema-Test-Suite 23.2.0's idn-hostname format cases (MIT: json-schema/LICENSE).
 pub const json_schema_idn_hostname = @embedFile("json-schema/idn-hostname.json");
+pub const numeric_type = @embedFile("extracted/DerivedNumericType.txt");
+pub const numeric_values = @embedFile("extracted/DerivedNumericValues.txt");
+pub const blocks = @embedFile("Blocks.txt");
+pub const derived_age = @embedFile("DerivedAge.txt");
+pub const vertical_orientation = @embedFile("VerticalOrientation.txt");
+pub const derived_name = @embedFile("extracted/DerivedName.txt");
+pub const name_aliases = @embedFile("NameAliases.txt");
 pub const bidi_class = @embedFile("extracted/DerivedBidiClass.txt");
 pub const joining_type = @embedFile("extracted/DerivedJoiningType.txt");
 pub const bidi_test = @embedFile("BidiTest.txt");

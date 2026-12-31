@@ -16,6 +16,7 @@ test {
     _ = @import("collation.zig");
     _ = @import("tailoring.zig");
     _ = @import("security.zig");
+    _ = @import("names.zig");
     _ = @import("testing/idna_test.zig");
     _ = @import("testing/idna2008_test.zig");
     _ = @import("testing/conformance_test.zig");
@@ -29,4 +30,5 @@ test {
     _ = @import("testing/collation_test.zig");
     _ = @import("testing/tailoring_test.zig");
     _ = @import("testing/security_test.zig");
+    _ = @import("testing/names_test.zig");
 }

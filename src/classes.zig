@@ -430,6 +430,37 @@ pub const JoiningType = enum(u3) {
     transparent,
 };
 
+/// Numeric_Type.
+pub const NumericType = enum(u2) {
+    none,
+    /// A digit of a decimal system: ten in a row, 0 to 9.
+    decimal,
+    /// A digit in another form, such as a superscript or a circled one.
+    digit,
+    /// Any other number: a fraction, a Roman numeral, an ideograph.
+    numeric,
+};
+
+/// Numeric_Type and Numeric_Value: the value is 0 where the type is none.
+pub const Numeric = packed struct(u128) {
+    type: NumericType = .none,
+    denominator: u16 = 1,
+    numerator: i64 = 0,
+    _: u46 = 0,
+};
+
+/// Vertical_Orientation (UAX #50): how a character stands in a vertical line.
+pub const VerticalOrientation = enum(u2) {
+    /// Turned 90 degrees clockwise.
+    rotated,
+    /// As in the code charts.
+    upright,
+    /// Another glyph for vertical text, or turned where the font has none.
+    transformed_rotated,
+    /// Another glyph for vertical text, or upright where the font has none.
+    transformed_upright,
+};
+
 /// A code point's status in the IDNA Mapping Table (UTS #46 §5).
 pub const IdnaStatus = enum(u3) {
     valid,

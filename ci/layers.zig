@@ -5,6 +5,7 @@ pub const layers: []const gantry.rules.Layer = &.{
     .{ .name = "values and lookups", .patterns = &.{
         "src/classes.zig",
         "src/domains.zig",
+        "src/naming.zig",
         "src/table.zig",
     } },
     .{ .name = "generated tables", .patterns = &.{ "src/data/**", "src/data.zig" } },
@@ -14,6 +15,7 @@ pub const layers: []const gantry.rules.Layer = &.{
         "src/utf8.zig",
         "src/punycode.zig",
     } },
+    .{ .name = "names", .patterns = &.{"src/names.zig"} },
     .{ .name = "grapheme clusters and canonical ordering", .patterns = &.{ "src/grapheme.zig", "src/canonical.zig" } },
     .{ .name = "words, sentences and widths", .patterns = &.{
         "src/word.zig",
@@ -49,6 +51,11 @@ pub const reexports = [_]struct { from: []const u8, to: []const u8 }{
     .{ .from = "src/data.zig", .to = "src/data/encoding.zig" },
     .{ .from = "src/data.zig", .to = "src/data/core.zig" },
     .{ .from = "src/data.zig", .to = "src/data/script.zig" },
+    .{ .from = "src/data.zig", .to = "src/data/numeric.zig" },
+    .{ .from = "src/data.zig", .to = "src/data/block.zig" },
+    .{ .from = "src/data.zig", .to = "src/data/age.zig" },
+    .{ .from = "src/data.zig", .to = "src/data/vertical_orientation.zig" },
+    .{ .from = "src/data.zig", .to = "src/data/names.zig" },
     .{ .from = "src/data.zig", .to = "src/data/ranges.zig" },
     .{ .from = "src/data.zig", .to = "src/data/wrapping.zig" },
     .{ .from = "src/data.zig", .to = "src/data/normalization.zig" },

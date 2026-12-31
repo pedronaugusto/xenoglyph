@@ -25,6 +25,7 @@ pub const guess = @import("guess.zig");
 pub const collation = @import("collation.zig");
 pub const tailoring = @import("tailoring.zig");
 pub const security = @import("security.zig");
+pub const names = @import("names.zig");
 
 /// A number of bytes: a length, or an offset into a text.
 pub const Bytes = domains.Bytes;
@@ -49,6 +50,11 @@ pub const Core = properties.Core;
 pub const Script = properties.Script;
 pub const BidiClass = properties.BidiClass;
 pub const JoiningType = properties.JoiningType;
+pub const NumericType = properties.NumericType;
+pub const NumericValue = properties.NumericValue;
+pub const Block = properties.Block;
+pub const Age = properties.Age;
+pub const VerticalOrientation = properties.VerticalOrientation;
 
 pub const generalCategory = properties.generalCategory;
 pub const eastAsianWidth = properties.eastAsianWidth;
@@ -63,6 +69,11 @@ pub const script = properties.script;
 pub const scriptExtensions = properties.scriptExtensions;
 pub const bidiClass = properties.bidiClass;
 pub const joiningType = properties.joiningType;
+pub const numericType = properties.numericType;
+pub const numericValue = properties.numericValue;
+pub const block = properties.block;
+pub const age = properties.age;
+pub const verticalOrientation = properties.verticalOrientation;
 
 /// The grapheme clusters of a string (UAX #29).
 pub const graphemes = grapheme.iterate;

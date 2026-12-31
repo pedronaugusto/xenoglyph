@@ -6,7 +6,7 @@ normalization (UAX #15), NFKC_Casefold and NFKC_Simple_Casefold, case mapping,
 folding and caseless matching, how many terminal cells text takes,
 internationalized domain names (UTS #46, and IDNA2008's validity as written)
 and Punycode, bidirectional text (UAX #9) for layout, the character properties
-those rest on, from the Unicode Character Database 18.0.0, collation in CLDR's
+those rest on and the character names, from the Unicode Character Database 18.0.0, collation in CLDR's
 root order or a language's own (UTS #10) and finding text without case or
 accents by it, the security mechanisms of UTS #39 (confusables, mixed
 scripts, restriction levels and the spoof checks), and the legacy character
@@ -161,6 +161,13 @@ std.debug.assert(xenoglyph.core(0x5f).xid_continue);
 std.debug.assert(xenoglyph.lineBreak(' ') == .space);
 // Code points shared by scripts list them all.
 std.debug.assert(xenoglyph.scriptExtensions(0x0964).len > 1);
+std.debug.assert(xenoglyph.numericValue(0xbd).?.float() == 0.5);
+std.debug.assert(xenoglyph.block(0x3b1) == .greek_and_coptic);
+std.debug.assert(xenoglyph.age(0x20ac).isIn(.v2_1));
+// Names go both ways.
+var buffer: xenoglyph.names.Buffer = undefined;
+std.debug.assert(std.mem.eql(u8, xenoglyph.names.of(0x20ac, &buffer).?, "EURO SIGN"));
+std.debug.assert(xenoglyph.names.find("euro sign", .loose) == 0x20ac);
 ```
 <!-- END GENERATED -->
 
@@ -695,6 +702,21 @@ prototype (one code point inline, a longer one as a run of a 5,756-code-point
 array), a trie of Identifier_Type sets (Identifier_Status follows from them, as
 IdentifierStatus.txt agrees), and the zero of each decimal digit system.
 
+### Names
+
+`names.of(cp, buffer)` writes a code point's name (§4.8 of the standard) in a
+buffer of `names.max_len` bytes, and `names.find(name, match)` gives the code
+point of a name or an alias: byte for byte, or loosely by UAX #44's LM2 (case,
+spaces, underscores and the hyphens within words do not count, but for the one
+of U+1180 HANGUL JUNGSEONG O-E). A control character has no name; its aliases
+(`names.aliases(cp)`: LINE FEED, `LF`) find it, as corrected names and
+abbreviations find theirs.
+
+Hangul syllables and numbered ideographs are named by the standard's two rules.
+Every other name is stored as its words, each distinct word once and the most
+frequent as one byte: 35,351 names in 314 KB, about a third of their text. A
+search hashes the folded name and reads the few names of one bucket.
+
 ### Normalization
 
 NFD, NFC, NFKD and NFKC follow UAX #15 for Unicode 18.0.0: full decomposition
@@ -866,6 +888,12 @@ The UCD files are in the repository and outside what the package ships.
 | Security: prototypes, Identifier_Type, the decimal systems' zeros | 145,540 |
 | IDNA: each code point's record, the mapped code points and their mappings | 95,216 |
 | Bidi: the paired brackets and mirroring glyphs | 5,584 |
+| Names: the words, the names by their words and where they begin | 313,715 |
+| Names: the aliases, and the buckets a search reads | 95,523 |
+| Age | 21,968 |
+| Block | 21,824 |
+| Numeric_Type and Numeric_Value | 10,864 |
+| Vertical_Orientation | 4,064 |
 | Encoding Standard: single-byte tables and the multi-byte indexes by pointer (decoding) | 183,260 |
 | Encoding Standard: code point to pointer tries and lists (encoding) | 237,684 |
 
@@ -916,11 +944,16 @@ that writes takes its `*std.Io.Writer` first.
 | `word.boundaryBefore(text, offset)`, `sentence.boundaryBefore(text, offset)`, `prev()` and `initAt` on their iterators | The last boundary before any offset; stepping back a segment at a time |
 | `generalCategory`, `script`, `scriptExtensions`, `eastAsianWidth` | General_Category, Script, Script_Extensions (sorted), East_Asian_Width |
 | `graphemeBreak`, `indicConjunctBreak`, `wordBreak`, `sentenceBreak`, `lineBreak` | The break classes of UAX #29 and UAX #14 |
+| `numericType(cp)`, `numericValue(cp)` | Numeric_Type; Numeric_Value as a whole number or a fraction, ideographs' included |
+| `block(cp)`, `age(cp)`, `verticalOrientation(cp)` | Block, assigned or not; the version that first assigned a code point (`Age.isIn`, `Age.version`); Vertical_Orientation (UAX #50) |
+| `names.of(cp, buffer)`, `names.aliases(cp)` | A code point's name; its other names, each with what it is for |
+| `names.find(name, match)` | The code point of a name or an alias, exactly or loosely (UAX #44's LM2) |
 | `emoji(cp)` | Emoji, Emoji_Presentation, Emoji_Modifier, Emoji_Modifier_Base, Emoji_Component, Extended_Pictographic, and whether it has emoji variation sequences |
 | `core(cp)` | The binary properties of DerivedCoreProperties.txt: Alphabetic, Lowercase, Uppercase, Cased, Case_Ignorable, the Changes_When properties, ID_Start, ID_Continue, XID_Start, XID_Continue, Default_Ignorable_Code_Point, Grapheme_Base, Grapheme_Extend, Math |
-| `properties.generalCategoryRanges(gc)`, `generalCategoryGroupRanges`, `scriptRanges`, `scriptExtensionRanges`, `graphemeBreakRanges`, `wordBreakRanges`, `sentenceBreakRanges` | Every code point with a value, as sorted ranges |
+| `properties.generalCategoryRanges(gc)`, `generalCategoryGroupRanges`, `scriptRanges`, `scriptExtensionRanges`, `graphemeBreakRanges`, `wordBreakRanges`, `sentenceBreakRanges`, `ageRanges` | Every code point with a value, as sorted ranges |
+| `properties.blockRange(b)` | A block's first and last code point |
 | `properties.binaryRanges(property)`, `coreRanges`, `whiteSpaceRanges` | Every code point with a binary property: those of PropList.txt, DerivedCoreProperties.txt, emoji-data.txt and DerivedNormalizationProps.txt, and Bidi_Mirrored |
-| `properties.propertyNamed(name, match)`, `binaryNamed`, `scriptNamed`, `generalCategoryNamed`, `graphemeBreakNamed`, `wordBreakNamed`, `sentenceBreakNamed` | The property or value a UCD name or alias names, exactly or loosely (UAX #44's LM3) |
+| `properties.propertyNamed(name, match)`, `binaryNamed`, `scriptNamed`, `generalCategoryNamed`, `graphemeBreakNamed`, `wordBreakNamed`, `sentenceBreakNamed`, `blockNamed`, `ageNamed` | The property or value a UCD name or alias names, exactly or loosely (UAX #44's LM3) |
 | `idna.toAscii(writer, name, options)`, `idna.toUnicode` | A domain name for DNS or for showing (UTS #46), and what failed |
 | `idna.check2008(name)`, `idna.status2008(cp)` | Whether a name is valid IDNA2008 as written, and what failed; a code point's derived property (RFC 5892) |
 | `punycode.encode(writer, code_points)`, `punycode.decode(text, out)` | Punycode (RFC 3492) |
@@ -965,7 +998,8 @@ property's default, as an unassigned code point does.
   text, not glyph metrics, and `bidi` orders runs for a shaper without
   applying L3 (combining marks), which shapers do.
 - No Composition_Exclusion (Full_Composition_Exclusion is there) and no Unihan
-  properties.
+  properties, but for the numeric values UnicodeData.txt lacks. No named
+  sequences (NamedSequences.txt): a name is one code point's.
 - No rules of the languages for `tailoring` (CLDR's per-language orders), no
   locale data beyond the Lithuanian, Turkic, Dutch and Armenian casings (CLDR
   has a Greek uppercase without accents too), and no identifier syntax (UAX
@@ -1119,7 +1153,10 @@ code point.
 Every table is checked against the UCD file it comes from for every code
 point, parsed again in the test apart from the generator, and the code point
 widths are derived from the raw properties by the rules above and compared for
-every code point. Properties through shakedown run on generated text that mixes
+every code point. Every code point's name is the one DerivedName.txt and
+UnicodeData.txt give it, and each name and alias finds its code point, as
+written and as it might be typed: in lower case, underscores for spaces, the
+hyphens left out. Properties through shakedown run on generated text that mixes
 the code points the rules treat specially with arbitrary bytes: graphemes,
 words, sentences and lines (mandatory breaks included) must be what a second
 implementation that decides each position from the whole text by the rules in
