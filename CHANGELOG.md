@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-31
+
 ### Added
 
 - Character names both ways: `names.of(cp, buffer)` gives a code point's name, `names.find(name, match)` the code point
@@ -17,6 +19,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `age(cp)`: the version that first assigned a code point, with `Age.isIn`, `Age.version`, `properties.ageRanges(a)` and
   `properties.ageNamed(name, match)`.
 - `verticalOrientation(cp)`: Vertical_Orientation (UAX #50).
+
+### Changed
+
+- Developed on preflight 0.28.0.
 
 ## [0.8.0] - 2026-12-29
 
