@@ -37,6 +37,7 @@ pub const Columns = domains.Columns;
 pub const Clusters = domains.Clusters;
 
 pub const unicode_version = properties.unicode_version;
+pub const cldr_version = collation.cldr_version;
 
 pub const GeneralCategory = properties.GeneralCategory;
 pub const EastAsianWidth = properties.EastAsianWidth;

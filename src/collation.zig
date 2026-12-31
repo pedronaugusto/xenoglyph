@@ -19,6 +19,10 @@ const Span = domains.Span;
 const Writer = std.Io.Writer;
 const tables = data.collation;
 
+/// The release of CLDR whose root collation this is, `49`. A language's rules are written over the root of their own
+/// release.
+pub const cldr_version = tables.cldr_version;
+
 /// How many levels decide: two texts that differ only beyond `strength`
 /// compare equal.
 pub const Strength = enum {

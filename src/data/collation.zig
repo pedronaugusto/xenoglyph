@@ -6,6 +6,8 @@
 
 const lookup = @import("../table.zig");
 
+pub const cldr_version = "49";
+
 /// The collation elements of the entries with more than one, or that
 /// start contractions, packed: the primary weight in bits 16 to 31, the
 /// secondary in 7 to 15, the tertiary in 2 to 6, and in bit 0 whether it

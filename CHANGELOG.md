@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `cldr_version`: the release of CLDR whose root collation `collation` sorts by.
+
 ## [0.8.1] - 2026-12-31
 
 ### Added
