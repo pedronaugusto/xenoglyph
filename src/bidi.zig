@@ -288,6 +288,7 @@ const Text = struct {
 
     /// The code point that starts at `i` and its class; `len` 1 for ASCII.
     inline fn at(t: Text, i: usize) Point {
+        records.step();
         const b = t.bytes[i];
         if (b < 0x80) return .{ .class = ascii_classes[b], .len = 1, .code_point = b };
         const d = utf8.decode(t.bytes[i..]);
@@ -528,11 +529,13 @@ inline fn fill(slots: []Scratch, value: Scratch) void {
 
 /// The unit after the one at `p`, kept or removed, or null.
 inline fn nextUnit(slots: []const Scratch, p: usize) ?usize {
+    records.step();
     const s = slots[p];
     if (s.kind == .other) return if (s.link == Scratch.none) null else p + s.link;
     // An isolate control or a paired bracket links elsewhere: look.
     var q = p + 1;
     while (q < slots.len) : (q += 1) {
+        records.step();
         const t = slots[q];
         if (!(t.removed and t.class == .boundary_neutral)) return q;
     }
@@ -544,6 +547,7 @@ inline fn nextUnit(slots: []const Scratch, p: usize) ?usize {
 fn firstStrong(slots: []const Scratch, from: usize, to: usize) ?Direction {
     var i = from;
     while (i < to) {
+        records.step();
         const s = slots[i];
         if (s.removed) {
             i += 1;
@@ -700,6 +704,7 @@ fn Context(comptime Source: type) type {
         inline fn before(c: *const Self, p: usize) ?usize {
             var q = p;
             while (q > 0) {
+                records.step();
                 q -= 1;
                 if (!c.slots[q].removed) return q;
             }
@@ -861,6 +866,7 @@ fn Context(comptime Source: type) type {
                     const opened = stack.constItems();
                     var k = opened.len;
                     while (k > 0) {
+                        records.step();
                         k -= 1;
                         if (opened[k].id == b.id) {
                             c.slots[opened[k].at].kind = .paired;
@@ -1011,12 +1017,13 @@ fn reorder(source: anytype, levels: []const Level, start: usize, end: usize, par
     while (level >= lowest_odd and level > 0) : (level -= 1) {
         var k: usize = 0;
         while (k < runs.len) {
+            records.step();
             if (runs[k].level < level) {
                 k += 1;
                 continue;
             }
             const from = k;
-            while (k < runs.len and runs[k].level >= level) k += 1;
+            while (k < runs.len and runs[k].level >= level) : (k += 1) records.step();
             std.mem.reverse(Run, runs[from..k]);
         }
     }
@@ -1029,6 +1036,7 @@ fn reorder(source: anytype, levels: []const Level, start: usize, end: usize, par
 fn separatorIn(bytes: []const u8, from: usize, to: usize) ?struct { at: usize, len: usize } {
     var i = from;
     while (i < to) : (i += 1) {
+        records.step();
         const b = bytes[i];
         if (b < 0x20) {
             const c = ascii_classes[b];
@@ -1066,7 +1074,7 @@ const Runs = struct {
         while (i < to) {
             const level = r.levels[i];
             const run_start = i;
-            while (i < to and r.levels[i] == level) i += 1;
+            while (i < to and r.levels[i] == level) : (i += 1) records.step();
             r.at(run_start, i, level);
         }
     }

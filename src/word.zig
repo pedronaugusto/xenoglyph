@@ -77,6 +77,7 @@ const ascii: [128]WordBreak = blk: {
 };
 
 inline fn classAt(bytes: []const u8, at: usize) Next {
+    records.step();
     const lead = bytes[at];
     if (lead < 0x80) return .{ .class = ascii[lead], .code_point = lead, .len = 1 };
     const d = utf8.decode(bytes[at..]);

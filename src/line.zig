@@ -201,6 +201,7 @@ const ascii: [128]Line = blk: {
 };
 
 inline fn readLine(bytes: []const u8) struct { record: Line, len: u3 } {
+    records.step();
     if (bytes[0] < 0x80) return .{ .record = ascii[bytes[0]], .len = 1 };
     const d = utf8.decode(bytes);
     return .{ .record = records.line(d.code_point), .len = d.len };
@@ -210,6 +211,7 @@ inline fn readLine(bytes: []const u8) struct { record: Line, len: u3 } {
 const Reading = struct { record: Line, len: u3, code_point: u21, traits: Traits = .{} };
 
 inline fn read(comptime options: Options, bytes: []const u8) Reading {
+    records.step();
     const d: utf8.Decoded = if (bytes[0] < 0x80) .{ .code_point = bytes[0], .len = 1 } else utf8.decode(bytes);
     var r: Reading = .{
         .record = if (d.code_point < 0x80) ascii[d.code_point] else records.line(d.code_point),

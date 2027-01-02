@@ -31,4 +31,5 @@ test {
     _ = @import("testing/tailoring_test.zig");
     _ = @import("testing/security_test.zig");
     _ = @import("testing/names_test.zig");
+    _ = @import("testing/steps_test.zig");
 }
