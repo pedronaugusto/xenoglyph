@@ -18,9 +18,19 @@ Work in progress.
 
 ## Install
 
-Requires Zig 0.17.1. Fetch with
-`zig fetch --save "git+https://github.com/pedronaugusto/xenoglyph#v0.8.1"`, then
-obtain the `xenoglyph` module through `b.dependency` and add it to your
+Requires Zig 0.17.1. With [bay](https://github.com/pedronaugusto/bay):
+
+```sh
+bay add https://github.com/pedronaugusto/xenoglyph
+```
+
+Without bay:
+
+```sh
+zig fetch --save "git+https://github.com/pedronaugusto/xenoglyph#v0.8.1"
+```
+
+Then obtain the `xenoglyph` module through `b.dependency` and add it to your
 executable's imports. xenoglyph depends on the std-only
 [aegis](https://github.com/pedronaugusto/aegis) safety library, and on nothing
 else: a project that depends on it builds no generator and reads no Unicode data

@@ -124,7 +124,7 @@ fn linear(walks: []const Walk, kinds: []const u21, times: usize, most: usize) !v
     var total: usize = 0;
     var i: usize = 0;
     while (i < all) : (i += stride) {
-        const three: [3]u21 = .{ kinds[i % kinds.len], kinds[i / kinds.len % kinds.len], kinds[i / kinds.len / kinds.len] };
+        const three: [3]u21 = .{ kinds[i % kinds.len], kinds[(i / kinds.len) % kinds.len], kinds[i / kinds.len / kinds.len] };
         for (std.enums.values(Shape)) |shape| {
             var texts: [3][]const u8 = undefined;
             for (&texts, &buffers, 1..) |*text, *buffer, n| text.* = write(buffer, shape, three, n * times);
