@@ -979,6 +979,7 @@ that writes takes its `*std.Io.Writer` first.
 | `security.restrictionLevel(text)`, `security.check(text, allowed)` | The restriction level (§5.2); every check, and what failed by name |
 | `security.identifierStatus(cp)`, `security.identifierType(cp)` | Identifier_Status and Identifier_Type |
 | `case.softDotted(cp)` | Soft_Dotted |
+| `unicode_version`, `cldr_version` | The versions of Unicode and of CLDR the tables are generated from |
 | `utf8.wellFormed(bytes)` | How many bytes a string starts with that are well-formed UTF-8 |
 | `utf8.decode`, `utf8.Iterator` | Code points of any bytes, ill-formed subparts as U+FFFD |
 | `utf8.printableAscii(bytes)` | Whether a string is all printable ASCII |
