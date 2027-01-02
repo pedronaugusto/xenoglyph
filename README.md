@@ -27,7 +27,7 @@ bay add https://github.com/pedronaugusto/xenoglyph
 Without bay:
 
 ```sh
-zig fetch --save "git+https://github.com/pedronaugusto/xenoglyph#v0.8.1"
+zig fetch --save "git+https://github.com/pedronaugusto/xenoglyph#v0.8.2"
 ```
 
 Then obtain the `xenoglyph` module through `b.dependency` and add it to your
