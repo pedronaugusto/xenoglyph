@@ -17,6 +17,7 @@ pub const layers: []const gantry.rules.Layer = &.{
     } },
     .{ .name = "names", .patterns = &.{"src/names.zig"} },
     .{ .name = "grapheme clusters and canonical ordering", .patterns = &.{ "src/grapheme.zig", "src/canonical.zig" } },
+    .{ .name = "the walk over segments", .patterns = &.{"src/segments.zig"} },
     .{ .name = "words, sentences and widths", .patterns = &.{
         "src/word.zig",
         "src/sentence.zig",
