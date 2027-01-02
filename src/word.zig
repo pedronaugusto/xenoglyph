@@ -16,65 +16,22 @@ const records = @import("records.zig");
 const properties = @import("properties.zig");
 const utf8 = @import("utf8.zig");
 const grapheme = @import("grapheme.zig");
+const segments = @import("segments.zig");
+
+const word = @This();
 
 const WordBreak = properties.WordBreak;
 pub const Span = grapheme.Span;
 pub const Bytes = @import("domains.zig").Bytes;
 
-/// The words and the runs between them of a string, in order.
-pub const Iterator = struct {
-    bytes: []const u8,
-    /// Private: where the next segment starts; `offset` reads it.
-    at: usize = 0,
-
-    pub fn init(bytes: []const u8) Iterator {
-        return .{ .bytes = bytes };
+/// The words and the runs between them of a string, in order. Stepping back,
+/// a run of regional indicators is counted once however many segments it holds.
+pub const Iterator = segments.Iterator(struct {
+    pub const endOf = word.endOf;
+    pub fn startOf(bytes: []const u8, end: usize) usize {
+        return word.startOf(bytes, end, true);
     }
-
-    /// An iterator whose next segment starts at `at`, a boundary of `bytes`:
-    /// its start, its end, or where an earlier segment started or ended.
-    /// `boundaryBefore` finds one from any offset.
-    pub fn initAt(bytes: []const u8, at: Bytes) Iterator {
-        aegis.assert.invariant(at.compare(.fromRaw(bytes.len)) != .gt, "the offset is within the text");
-        return .{ .bytes = bytes, .at = at.raw() };
-    }
-
-    /// Where the next segment starts.
-    pub fn offset(it: *const Iterator) Bytes {
-        return .fromRaw(it.at);
-    }
-
-    /// The next segment, or null at the end.
-    pub fn next(it: *Iterator) ?[]const u8 {
-        const s = it.nextSpan() orelse return null;
-        return s.of(it.bytes);
-    }
-
-    /// The next segment's byte range, or null at the end.
-    pub fn nextSpan(it: *Iterator) ?Span {
-        if (it.at >= it.bytes.len) return null;
-        const start = it.at;
-        it.at = endOf(it.bytes, start);
-        return .{ .start = .fromRaw(start), .end = .fromRaw(it.at) };
-    }
-
-    /// The segment before `offset()`, or null at the start; `offset()` moves
-    /// back to where it starts, so `next` gives it again.
-    pub fn prev(it: *Iterator) ?[]const u8 {
-        const s = it.prevSpan() orelse return null;
-        return s.of(it.bytes);
-    }
-
-    /// The byte range of the segment before `offset()`, or null at the start.
-    /// Stepping back over a whole text is linear in it: a run of regional
-    /// indicators is counted once however many segments it holds.
-    pub fn prevSpan(it: *Iterator) ?Span {
-        const end = it.at;
-        if (end == 0) return null;
-        it.at = startOf(it.bytes, end, true);
-        return .{ .start = .fromRaw(it.at), .end = .fromRaw(end) };
-    }
-};
+});
 
 /// The words of `bytes` by UAX #29's default rules.
 pub fn iterate(bytes: []const u8) Iterator {

@@ -16,64 +16,19 @@ const records = @import("records.zig");
 const properties = @import("properties.zig");
 const utf8 = @import("utf8.zig");
 const grapheme = @import("grapheme.zig");
+const segments = @import("segments.zig");
+
+const sentence = @This();
 
 const SentenceBreak = properties.SentenceBreak;
 pub const Span = grapheme.Span;
 pub const Bytes = @import("domains.zig").Bytes;
 
 /// The sentences of a string, in order.
-pub const Iterator = struct {
-    bytes: []const u8,
-    /// Private: where the next segment starts; `offset` reads it.
-    at: usize = 0,
-
-    pub fn init(bytes: []const u8) Iterator {
-        return .{ .bytes = bytes };
-    }
-
-    /// An iterator whose next sentence starts at `at`, a boundary of `bytes`:
-    /// its start, its end, or where an earlier sentence started or ended.
-    /// `boundaryBefore` finds one from any offset.
-    pub fn initAt(bytes: []const u8, at: Bytes) Iterator {
-        aegis.assert.invariant(at.compare(.fromRaw(bytes.len)) != .gt, "the offset is within the text");
-        return .{ .bytes = bytes, .at = at.raw() };
-    }
-
-    /// Where the next segment starts.
-    pub fn offset(it: *const Iterator) Bytes {
-        return .fromRaw(it.at);
-    }
-
-    /// The next sentence, or null at the end.
-    pub fn next(it: *Iterator) ?[]const u8 {
-        const s = it.nextSpan() orelse return null;
-        return s.of(it.bytes);
-    }
-
-    /// The next sentence's byte range, or null at the end.
-    pub fn nextSpan(it: *Iterator) ?Span {
-        if (it.at >= it.bytes.len) return null;
-        const start = it.at;
-        it.at = endOf(it.bytes, start);
-        return .{ .start = .fromRaw(start), .end = .fromRaw(it.at) };
-    }
-
-    /// The sentence before `offset()`, or null at the start; `offset()` moves
-    /// back to where it starts, so `next` gives it again.
-    pub fn prev(it: *Iterator) ?[]const u8 {
-        const s = it.prevSpan() orelse return null;
-        return s.of(it.bytes);
-    }
-
-    /// The byte range of the sentence before `offset()`, or null at the
-    /// start. Stepping back over a whole text is linear in it.
-    pub fn prevSpan(it: *Iterator) ?Span {
-        const end = it.at;
-        if (end == 0) return null;
-        it.at = startOf(it.bytes, end);
-        return .{ .start = .fromRaw(it.at), .end = .fromRaw(end) };
-    }
-};
+pub const Iterator = segments.Iterator(struct {
+    pub const endOf = sentence.endOf;
+    pub const startOf = sentence.startOf;
+});
 
 /// The sentences of `bytes` by UAX #29's default rules.
 pub fn iterate(bytes: []const u8) Iterator {
